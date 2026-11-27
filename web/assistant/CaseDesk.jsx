@@ -1,0 +1,649 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Folder, Phone, ClipboardList } from 'lucide-react';
+import { fields, stages } from './case-fields.mjs';
+import { AIIntake } from './AIIntake.jsx';
+import { paths, caption } from './call-samples.mjs';
+import { liveIntake } from './live-intake.mjs';
+import { extractCase, caseModel, transcribeSegment } from './call-inference.mjs';
+import { request } from './store.mjs';
+import './cases.css';
+
+const demoNumber = '+12125550142';
+const audioUrl = (id) => '/workspace/audio/' + id + '.mp3';
+const newCall = (phone) => ({
+  id: 'sim-' + crypto.randomUUID(),
+  source: 'simulation',
+  at: new Date().toISOString(),
+  phone,
+});
+const errorText = (err) => err?.message || 'Could not process this call.';
+
+function CaseFolder({ folder, working, save, onDelete }) {
+  const [editing, setEditing] = useState(null);
+  const [value, setValue] = useState('');
+  const lastCallerId = folder.calls.filter(call => call.source === 'twilio' && call.phone).at(-1)?.phone;
+  const facts = {callbackNumber:lastCallerId, ...folder.facts};
+  const stage =
+    folder.stage || (facts.visit ? stages[1][0] : stages[0][0]);
+  const missing = stages
+    .filter(([title]) => title === stage)
+    .flatMap(([, rows]) => rows.filter(([key]) => !facts[key]));
+  return (
+    <section className="folder-sheet">
+      <header>
+        <Folder size={21} />
+        <div>
+          <h2>
+            {folder.name} · {folder.area}
+          </h2>
+          <small>
+            Case {folder.id} · {folder.calls.length} filed call
+            {folder.calls.length === 1 ? '' : 's'}
+          </small>
+        </div>
+      </header>
+      <button className="share" disabled={working} onClick={onDelete}>
+        Delete case
+      </button>
+      <label>
+        Current stage
+        <select
+          value={stage}
+          disabled={working}
+          onChange={(e) => save('stage', e.target.value)}
+        >
+          {stages.map(([name]) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
+      </label>
+      {missing.length > 0 && (
+        <div className="next-question">
+          <b>Ask next</b> {missing[0][2]}
+        </div>
+      )}
+      <div className="stage-grid">
+        {stages.map(([title, rows]) => (
+          <section key={title}>
+            <h3>{title}</h3>
+            <dl>
+              {rows.map(([key, label, question]) => (
+                <div key={key}>
+                  <dt>
+                    <button
+                      className="field-edit"
+                      title={'Update ' + label}
+                      disabled={working}
+                      onClick={() => {
+                        setEditing(key);
+                        setValue(facts[key] || '');
+                      }}
+                    >
+                      {label} <span aria-hidden="true">✎</span>
+                    </button>
+                  </dt>
+                  <dd className={facts[key] ? 'known' : 'pending'}>
+                    {facts[key] || 'To confirm'}
+                    {!facts[key] && <small>{question}</small>}
+                    {editing === key && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          save(key, value, () => setEditing(null));
+                        }}
+                      >
+                        <input
+                          autoFocus
+                          aria-label={'Confirmed ' + label}
+                          value={value}
+                          maxLength={450}
+                          onChange={(e) => setValue(e.target.value)}
+                        />
+                        <button
+                          className="text-btn"
+                          disabled={working || !value.trim()}
+                        >
+                          Save detail
+                        </button>{' '}
+                        <button
+                          type="button"
+                          className="text-btn"
+                          onClick={() => setEditing(null)}
+                        >
+                          Cancel
+                        </button>
+                      </form>
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+      {fields.some(([id]) => !facts[id] && folder.calls.some(c => c.followUp?.includes(id))) && (
+        <div className="next-question"><b>Follow up</b>{fields.filter(([id]) =>
+          !facts[id] && folder.calls.some(c => c.followUp?.includes(id))).map(([, label]) => label).join(', ')}</div>
+      )}
+      <h3>Call history</h3>
+      <ul className="history">
+        {folder.calls
+          .slice()
+          .reverse()
+          .map((call) => (
+            <li key={call.id}>
+              <Phone size={14} />
+              <div>
+                {call.phone || 'Caller ID unavailable'} ·{' '}
+                {call.source === 'simulation'
+                  ? 'Simulated call'
+                  : 'Twilio call'}{' '}
+                · {new Date(call.at).toLocaleString('en-US')}
+                <details>
+                  <summary>Fields from this call</summary>
+                  {Object.entries(call.facts).map(([key, value]) => (
+                    <p key={key}>
+                      {
+                        stages
+                          .flatMap(([, rows]) => rows)
+                          .find(([id]) => id === key)?.[1]
+                      }{' '}
+                      · {value}
+                    </p>
+                  ))}
+                  <small>{call.id}</small>
+                </details>
+              </div>
+            </li>
+          ))}
+      </ul>
+    </section>
+  );
+}
+
+export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, filedCase }) {
+  const [mode, setMode] = useState('human');
+  const [scenario, setScenario] = useState('busy'),
+    [source, setSource] = useState('audio');
+  const [phone, setPhone] = useState(demoNumber),
+    [audioFile, setAudioFile] = useState(null),
+    [recording, setRecording] = useState(false);
+  const [clipIndex, setClipIndex] = useState(0),
+    [transcript, setTranscript] = useState(''),
+    [facts, setFacts] = useState(null);
+  const [call, setCall] = useState(null),
+    [destination, setDestination] = useState(''),
+    [active, setActive] = useState('');
+  const [status, setStatus] = useState(''),
+    [error, setError] = useState(''),
+    [working, setWorking] = useState(false);
+  const controller = useRef(null),
+    player = useRef(null),
+    autoplay = useRef(false),
+    finishMic = useRef(null),
+    alive = useRef(true);
+  const folders = data.cases || [],
+    inbox = data.inbox || [];
+  const real = call?.source === 'twilio';
+  const path = paths[scenario] || [];
+  useEffect(() => { if (filedCase) setActive(filedCase.id); }, [filedCase]);
+  const [recordUrl, setRecordUrl] = useState('');
+  const [editedTranscript, setEditedTranscript] = useState(false);
+  const transcriptBox = useRef(null);
+  useEffect(() => {
+    const box = transcriptBox.current;
+    if (box && working) box.scrollTop = box.scrollHeight;
+  }, [transcript, working]);
+  useEffect(() => {
+    if (!audioFile) {
+      setRecordUrl('');
+      return;
+    }
+    const url = URL.createObjectURL(audioFile);
+    setRecordUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [audioFile]);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      controller.current?.abort();
+    };
+  }, []);
+  function reset() {
+    controller.current?.abort();
+    controller.current = null;
+    finishMic.current = null;
+    setRecording(false);
+    autoplay.current = false;
+    player.current?.pause();
+    setTranscript('');
+    setEditedTranscript(false);
+    setFacts(null);
+    setStatus('');
+    setError('');
+    setCall(null);
+    setDestination('');
+    setClipIndex(0);
+    setWorking(false);
+  }
+  async function run(fn) {
+    if (controller.current) return;
+    const control = new AbortController();
+    controller.current = control;
+    setWorking(true);
+    setError('');
+    try {
+      await fn(control.signal);
+    } catch (e) {
+      if (!control.signal.aborted) {
+        setError(errorText(e));
+        setStatus('');
+      }
+    } finally {
+      if (controller.current === control) {
+        controller.current = null;
+        if (alive.current) setWorking(false);
+      }
+    }
+  }
+  const currentFolder = folders.find((f) => f.id === active) || folders.at(-1);
+  function deleteCase() {
+    const { id, name, area } = currentFolder;
+    if (!window.confirm(`Delete the case for ${name} · ${area} and its filed call history? This cannot be undone.`)) return;
+    run(async (signal) => {
+      const updated = await request(workspaceKey, { type: 'delete-case', id });
+      signal.throwIfAborted();
+      onSaved(updated);
+      if (destination === id) setDestination('');
+      setActive('');
+      setStatus('Case deleted.');
+    });
+  }
+  function analyze() {
+    run(async (signal) => {
+      if (!real && phone && !/^\+[1-9]\d{6,14}$/.test(phone))
+        throw Error('Enter an international number with +, or leave it blank.');
+      let text = transcript.trim();
+      if (!real && source === 'audio' && !editedTranscript) {
+        player.current?.pause();
+        autoplay.current = false;
+        setFacts({});
+        setTranscript('');
+        setCall(null);
+        setStatus('Opening the audio input…');
+        const files = scenario === 'custom' ? (audioFile ? [audioFile] : []) : path.map(audioUrl);
+        const asMic = !files.length;
+        let model;
+        try {
+          await liveIntake(files, signal, {
+            ready: (finish) => {
+              if (asMic) {
+                finishMic.current = finish;
+                setRecording(true);
+              }
+              setStatus(asMic ? 'Listening to the microphone…' : 'Playing the call and listening for pauses…');
+            },
+            transcribe: (blob) => transcribeSegment(blob, signal),
+            extract: async (history) => {
+              model ??= await caseModel();
+              return extractCase(history, model);
+            },
+            heard: setTranscript,
+            draft: setFacts,
+            progress: ({received, processed, ended}) => {
+              const state = ended ? 'Finishing' : asMic ? 'Listening' : 'Playing';
+              setStatus(state + ' · ' + processed + ' of ' + received + ' speech segments processed.');
+            },
+          });
+        } finally {
+          if (!signal.aborted) {
+            finishMic.current = null;
+            setRecording(false);
+          }
+        }
+        signal.throwIfAborted();
+        setCall(newCall(phone));
+        setStatus('Call complete. Review the draft and file the call.');
+        return;
+      }
+      if (!text && !real && source === 'captions') {
+        text = caption(path);
+        setTranscript(text);
+      }
+      if (!text) throw Error('Enter the words heard on this call.');
+      setStatus('Extracting case fields on this device…');
+      const result = await extractCase(text);
+      signal.throwIfAborted();
+      setFacts(result);
+      setCall(call || newCall(phone));
+      setStatus(
+        'Local extraction complete. Check the name, location and fields before filing.',
+      );
+    });
+  }
+  function handleEnded() {
+    if (clipIndex + 1 < path.length) {
+      autoplay.current = true;
+      setClipIndex((i) => i + 1);
+    } else {
+      autoplay.current = false;
+      setClipIndex(0);
+    }
+  }
+  function confirmItem(field, value, after) {
+    run(async (signal) => {
+      const updated = await request(workspaceKey, {
+        type: 'confirm-case-item',
+        id: currentFolder.id,
+        field,
+        value,
+      });
+      signal.throwIfAborted();
+      onSaved(updated);
+      after?.();
+      setStatus('Case updated.');
+    });
+  }
+  function file() {
+    run(async (signal) => {
+      const updated = await request(workspaceKey, {
+        type: 'file-call',
+        call: real ? call : { ...call, phone },
+        facts,
+        destination,
+      });
+      signal.throwIfAborted();
+      onSaved(updated);
+      const folder = updated.cases.find((f) =>
+        f.calls.some((entry) => entry.id === call.id),
+      );
+      setActive(folder.id);
+      setCall(null);
+      setFacts(null);
+      setTranscript('');
+      setEditedTranscript(false);
+      setDestination('');
+      setStatus('Filed in ' + folder.name + ' · ' + folder.area);
+    });
+  }
+  return (
+    <div className="case-desk">
+      {!phoneOnly && <>
+      <p className="intro">
+        Turn a call into a job folder and a checklist for the next visit.
+      </p>
+      {!!inbox.length && (
+        <section className="intake-card">
+          <h2>Received calls</h2>
+          {inbox.map((item) => (
+            <button
+              className="tool-row"
+              key={item.id}
+              disabled={working || recording}
+              onClick={() => {
+                reset();
+                setMode('human');
+                setCall(item);
+                setStatus('Add the call transcript to extract case fields.');
+              }}
+            >
+              <Phone size={15} />
+              {item.phone || 'Unknown caller'} ·{' '}
+              {new Date(item.at).toLocaleString('en-US')}
+            </button>
+          ))}
+        </section>
+      )}
+      {!real && <label>Conversation
+        <select value={mode} disabled={working || recording} onChange={e => { reset(); setMode(e.target.value); }}>
+          <option value="human">Human answers</option>
+          <option value="ai">AI answers</option>
+        </select>
+      </label>}
+      {mode === 'ai' && !real ? <>
+        <AIIntake folders={folders} workspaceKey={workspaceKey} phone={phone}
+          newCall={newCall} working={working} run={run} cancel={reset}
+          onFiled={(updated, id) => { onSaved(updated); setActive(id); }} />
+        {error && <p role="alert" className="alert">{error}</p>}
+      </> : <>
+      <section className="intake-card">
+        <h2>{real ? 'Received call' : 'Simulate a call'}</h2>
+        <fieldset disabled={working || recording}>
+          <div className="inputs">
+            {!real && (
+              <label>
+                Call sample
+                <select
+                  value={scenario}
+                  onChange={(e) => {
+                    reset();
+                    setScenario(e.target.value);
+                    setAudioFile(null);
+                    setSource('audio');
+                  }}
+                >
+                  <option value="busy">Short renovation call</option>
+                  <option value="detailed">
+                    Detailed renovation call
+                  </option>
+                  <option value="callback">Address follow-up · Manhattan</option>
+                  <option value="custom">My own role-play</option>
+                </select>
+              </label>
+            )}
+            <label>
+              {real ? 'Twilio caller ID' : 'Simulated caller ID'}
+              <input
+                value={real ? call.phone || '' : phone}
+                readOnly={real}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="Caller ID unavailable"
+              />
+            </label>
+          </div>
+        </fieldset>
+        {!real && scenario === 'custom' && (
+          <div className="inputs">
+            <label>
+              English audio clip (leave empty to use your microphone)
+              <input
+                type="file"
+                accept="audio/*"
+                disabled={working || recording}
+                onChange={(e) => {
+                  reset();
+                  setAudioFile(e.target.files[0] || null);
+                }}
+              />
+            </label>
+          </div>
+        )}
+        {!working && !real && (recordUrl || path.length > 0) && (
+          <audio
+            controls
+            ref={player}
+            src={recordUrl || audioUrl(path[clipIndex])}
+            onEnded={scenario === 'custom' ? undefined : handleEnded}
+            onLoadedData={() => {
+              if (autoplay.current)
+                player.current?.play().catch(() => {
+                  autoplay.current = false;
+                });
+            }}
+          />
+        )}
+        {!real && !!path.length && (
+          <label>
+            Input for local extraction
+            <select
+              disabled={working}
+              value={source}
+              onChange={(e) => {
+                reset();
+                setSource(e.target.value);
+              }}
+            >
+              <option value="audio">Transcribe the audio on this device</option>
+              <option value="captions">Use complete sample captions (text only)</option>
+            </select>
+          </label>
+        )}
+        {(real || transcript) && (
+          <label>
+            Call transcript
+            <textarea
+              ref={transcriptBox}
+              rows={5}
+              value={transcript}
+              disabled={working}
+              onChange={(e) => {
+                setTranscript(e.target.value);
+                setEditedTranscript(true);
+                setFacts(null);
+                setStatus('');
+              }}
+            />
+          </label>
+        )}
+        <div className="case-actions">
+          <button
+            className="solid"
+            disabled={working || recording}
+            onClick={analyze}
+          >
+            <ClipboardList size={16} />
+            {scenario === 'custom' && !audioFile && !real && !editedTranscript ? 'Extract from microphone' : transcript && !real && path.length && source === 'audio' && !editedTranscript ? 'Replay and extract' : transcript ? 'Extract fields again' : 'Extract case fields'}
+          </button>
+          {recording && (
+            <button className="share" onClick={() => { finishMic.current?.(); setRecording(false); }}>
+              Finish speaking
+            </button>
+          )}
+          {(working || real) && (
+            <button className="share" onClick={reset}>
+              Cancel
+            </button>
+          )}
+        </div>
+        {error && (
+          <p role="alert" className="alert">
+            {error}
+          </p>
+        )}
+        {status && (
+          <p role="status" className="status">
+            {status}
+          </p>
+        )}
+      </section>
+      {working && facts && !call && (
+        <section className="intake-card">
+          <h2>Live case draft</h2>
+          {Object.keys(facts).length ? (
+            <dl>{fields.filter(([id]) => facts[id]).map(([id, label]) => (
+              <div key={id}><dt>{label}</dt><dd>{facts[id]}</dd></div>
+            ))}</dl>
+          ) : <p>Listening for job details…</p>}
+        </section>
+      )}
+      {facts && (!working || call) && (
+        <section className="intake-card">
+          <h2>Review extracted fields</h2>
+          <div className="edit-grid">
+            {stages.map(([stage, rows]) => (
+              <details key={stage} open={stage === 'Intake' || undefined}>
+                <summary>
+                  {stage} · {rows.filter(([id]) => facts[id]).length}/
+                  {rows.length}
+                </summary>
+                {rows.map(([key, label]) => (
+                  <label key={key}>
+                    {label}
+                    <input
+                      value={facts[key] || ''}
+                      maxLength={450}
+                      disabled={working}
+                      placeholder="To confirm"
+                      onChange={(e) =>
+                        setFacts({ ...facts, [key]: e.target.value })
+                      }
+                    />
+                  </label>
+                ))}
+              </details>
+            ))}
+          </div>
+          {(!facts.name?.trim() || !facts.area?.trim()) && (
+            <p className="status">
+              File as an unidentified job now and confirm the missing details
+              later.
+            </p>
+          )}
+          {folders.some(
+            (f) =>
+              f.area.toLowerCase() === facts.area?.trim().toLowerCase() &&
+              f.name.toLowerCase() !== facts.name?.trim().toLowerCase(),
+          ) && (
+            <p className="next-question">
+              An existing case has this job location. Check the spelling of the
+              name or select its folder below.
+            </p>
+          )}
+          <label>
+            File under
+            <select
+              value={destination}
+              onChange={(e) => setDestination(e.target.value)}
+            >
+              <option value="">Match customer name and job location</option>
+              <option value="new">Create a separate case</option>
+              {folders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name} · {f.area} · {f.id.slice(0, 8)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="solid" disabled={working || !call} onClick={file}>
+            File call
+          </button>
+        </section>
+      )}
+      </>}
+      </>}
+      <div className="section-head">
+        <h2>Case folders</h2>
+        <span>{folders.length} saved</span>
+      </div>
+      {!!folders.length && (
+        <label>
+          Open case
+          <select
+            value={currentFolder.id}
+            onChange={(e) => setActive(e.target.value)}
+          >
+            {folders.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name} · {f.area} · {f.id.slice(0, 8)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {currentFolder ? (
+        <CaseFolder
+          key={currentFolder.id}
+          folder={currentFolder}
+          onDelete={deleteCase}
+          save={confirmItem}
+          working={working}
+        />
+      ) : (
+        <p className="intro">
+          Filed calls appear here, grouped by customer and job location.
+        </p>
+      )}
+    </div>
+  );
+}

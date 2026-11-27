@@ -1,0 +1,41 @@
+# Folio
+
+Folio is a React administrative assistant. Ask questions about a workspace on the device, keep source notes, and ask cloud Gemini to write interactive JavaScript tools. A sample plumbing job includes a homeowner's spending limit, an installation deadline and two supplier quotes. Create an empty workspace to use your own notes.
+
+## Run locally
+
+Use Node.js 22.9 or later and npm. From this directory run:
+
+```sh
+cd web
+npm ci
+npm test
+npm start
+```
+
+Open [the assistant](http://127.0.0.1:8788/workspace/) on this computer. Notes and workspaces run immediately. The optional [call desk](web/README.md) has separate Twilio setup.
+
+## Enable Gemini
+
+1. Register a Firebase web app and enable Firebase AI Logic with the Gemini Developer API. Save the public web configuration as a JSON object in a file outside the submission. Include `apiKey`, `authDomain`, `projectId`, `appId`, and `messagingSenderId`.
+2. Restart with `FIREBASE_WEB_CONFIG_FILE=/absolute/path/to/firebase.json npm start` from `web/`. The default cloud model is `gemini-3.5-flash-lite`; set `FIREBASE_CLOUD_MODEL` to override it.
+3. On loopback, submit a tool request and register the browser's App Check debug token in the Firebase console under App Check → Apps → Manage debug tokens. The SDK logs the token in the browser's developer console. Retry the request. The registration is specific to the browser profile and origin. For an HTTPS deployment configure a registered reCAPTCHA v3 provider via `FIREBASE_RECAPTCHA_SITE_KEY`.
+4. For **Ask**, use desktop Chrome with the Prompt API enabled and the English on-device model downloaded. See [Firebase's Chrome setup](https://firebase.google.com/docs/ai-logic/hybrid/web/get-started). Ask uses Firebase AI Logic in on-device-only mode and checks the reported inference source. **Build a tool** uses cloud-only mode and sends the request and the workspace data structure. Workspace records are supplied locally to the generated tool when it runs.
+
+## Try the sample
+
+- Choose **Ask about this work** and submit. The assistant uses the two source notes and work order. The standard quote totals $245 and misses the deadline. The express quote totals $275 and needs $25 more in approval.
+- Choose **Build a quote comparison**, submit the request, and inspect the running preview. **Add to workspace** saves this generated tool in **My tools**. Choose a quote in the saved tool to record it for follow-up.
+- Use **New workspace** to start blank. Add a note and request another tool, for example a searchable note index. Notes, published tool code and quote selections persist in the Node server's data directory. Chat replies and unpublished previews last for the current page session.
+- **Share** copies an edit link. Anyone with the link can access that workspace on the same server. A second browser profile on this computer can open a loopback link. Another device requires the workspace server to be reachable at the same HTTPS origin. The default server binds to loopback.
+- Data defaults to `~/.local/share/folio-assistant`. Set `WORKSPACE_DATA_DIR` to choose another private persistent directory. Run one server process per data directory. Generated JavaScript executes in a disposable worker inside a sandboxed frame. The host renders a restricted set of elements, runs tool actions locally, and saves only supported user-initiated workspace changes.
+
+The sample contains fictional call notes. The integrated phone desk can populate a workspace during a live call.
+
+## Run the voice intake demo
+
+Open **Call intake** and choose who answers. **AI answers** uses the [private receptionist node](voice-node/README.md) to speak with the customer, ask for missing details, and file the completed or partial intake with outstanding items. **Human answers** opens the employee workflow. Pick a short or detailed renovation call to try it. The recordings use the American English af_heart and am_michael voices, synthesized locally with [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M). The recordings are fictional English conversations about an apartment renovation on the Upper West Side of Manhattan. Both initial calls give a nearby intersection. **Address follow-up · Manhattan** supplies the demo street address and apartment, 128 West 86th Street, apartment 4B. Click **Extract case fields** to play the conversation and watch the transcript and draft update. The browser detects pauses in continuous audio and queues each segment for Chrome’s local audio Prompt API and Firebase AI Logic on-device extraction. Playback continues while queued segments are processed. Chrome needs an audio-capable local model. **Use complete sample captions (text only)** runs extraction on the supplied transcript. For unscripted audio, select **My own role-play** and click **Extract from microphone**, then **Finish speaking**, or choose an English audio file. Review proper names against the caller.
+
+Review the extracted fields, correct the spelling of the name and location, and click **File call**. Each folder has a stable case ID, call history, and checklists for intake, the site visit, inspection, and quoting. Change **Current stage** to see the next outstanding question for that stage. Click a field label to confirm a detail on site. Calls missing a name or location can be filed provisionally and completed later. A repeated name and location appends a call to the existing case. Select **Create a separate case** for a different job with the same identity. An unavailable caller ID remains blank. Raw audio and transcripts stay in the browser during this workflow; the server stores the reviewed fields and call metadata.
+
+For a live call, open **Call intake → Phone call** in the intended workspace. **Accept** starts a human conversation with on-device notes. **Accept with AI** starts the private receptionist. The desk displays three caller digits. Call history retains a masked number, a workspace-specific keyed caller ID and a separate ID for each call. The private key lives in the workspace data directory. Back up this directory to preserve caller IDs. The mask uses the area code for North American numbers and the first three international digits elsewhere.

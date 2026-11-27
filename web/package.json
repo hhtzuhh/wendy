@@ -1,0 +1,25 @@
+{
+  "name": "booking-copilot-voice",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.9"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "build": "esbuild assistant/App.jsx --bundle --format=esm --minify --outfile=dist/app.js",
+    "prestart": "npm run build"
+  },
+  "dependencies": {
+    "@twilio/voice-sdk": "2.19.0",
+    "lucide-react": "^1.82.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "twilio": "6.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

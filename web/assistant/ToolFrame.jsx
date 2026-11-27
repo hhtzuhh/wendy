@@ -1,0 +1,158 @@
+import React, { useEffect, useRef, useState } from 'react';
+
+// This function runs inside an opaque-origin iframe. Only its worker evaluates generated code.
+function runFrame() {
+  const root = document.querySelector('main');
+  const tags = new Set(
+    'h2 h3 p small strong em ul ol li div span table thead tbody tr th td label input button'.split(
+      ' ',
+    ),
+  );
+  let tool,
+    context,
+    state = {},
+    worker,
+    timeout;
+  function report(error) {
+    parent.postMessage({ type: 'rendered', error }, '*');
+  }
+  function stop() {
+    clearTimeout(timeout);
+    worker?.terminate();
+  }
+  function clean(node) {
+    if (node.nodeType === 3) return document.createTextNode(node.textContent);
+    if (!tags.has(node.localName)) return document.createTextNode('');
+    const el = document.createElement(node.localName);
+    for (const name of [
+      'data-select',
+      'data-action',
+      'name',
+      'value',
+      'placeholder',
+      'aria-label',
+    ]) {
+      if (node.hasAttribute(name))
+        el.setAttribute(name, node.getAttribute(name));
+    }
+    if (el.localName === 'input')
+      el.type = ['number', 'date'].includes(node.type) ? node.type : 'text';
+    for (const child of node.childNodes) el.append(clean(child));
+    return el;
+  }
+  function render(action = '', fields = {}) {
+    stop();
+    const script =
+      tool.code +
+      '\n;self.onmessage = ({data}) => self.postMessage(render(data.context,data.state,data.action,data.fields));';
+    const url = URL.createObjectURL(
+      new Blob([script], { type: 'text/javascript' }),
+    );
+    worker = new Worker(url);
+    URL.revokeObjectURL(url);
+    function fail(message) {
+      stop();
+      root.textContent = message;
+      report(message);
+    }
+    worker.onerror = () =>
+      fail(
+        'The generated code could not run. Build the tool again with a clearer request.',
+      );
+    worker.onmessage = ({ data }) => {
+      stop();
+      try {
+        if (typeof data?.html !== 'string' || data.html.length > 100000)
+          throw Error();
+        const template = document.createElement('template');
+        template.innerHTML = data.html;
+        root.replaceChildren(...Array.from(template.content.childNodes, clean));
+        if (!root.textContent.trim() && !root.querySelector('input,button'))
+          throw Error();
+        state = data.state || {};
+        report('');
+      } catch {
+        fail('The tool returned an empty or invalid screen.');
+      }
+    };
+    timeout = setTimeout(() => fail('The tool took too long to run.'), 4000);
+    worker.postMessage({ context, state, action, fields });
+  }
+  window.addEventListener('message', (e) => {
+    if (e.source !== parent || e.data?.type !== 'run') return;
+    if (tool?.code !== e.data.tool.code) state = {};
+    tool = e.data.tool;
+    context = e.data.context;
+    render();
+  });
+  root.onclick = (e) => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    if (button.dataset.select)
+      parent.postMessage({ type: 'select', id: button.dataset.select }, '*');
+    else if (button.dataset.action)
+      render(
+        button.dataset.action,
+        Object.fromEntries(
+          Array.from(root.querySelectorAll('input[name]'), (el) => [
+            el.name,
+            el.value,
+          ]),
+        ),
+      );
+  };
+}
+
+function documentForTool() {
+  const nonce = crypto.randomUUID().replaceAll('-', '');
+  const policy =
+    "default-src 'none'; script-src 'nonce-" +
+    nonce +
+    "'; worker-src blob:; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'";
+  return (
+    '<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
+    policy +
+    '"><style> *{box-sizing:border-box}body{margin:0;color:#222e29;font:15px/1.55 system-ui}main{padding:4px}h2,h3{font-weight:600;line-height:1.2}small{color:#526058}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:8px;border-bottom:1px solid #ddd}button,input{font:inherit;padding:6px 10px;border:1px solid #c8cfc5;border-radius:5px}button{background:#eff3ea;color:#263e31;cursor:pointer;margin:3px}button:hover{background:#d6e4d5}</style><main></main><script nonce="' +
+    nonce +
+    '">(' +
+    runFrame.toString() +
+    ')();<\/script></html>'
+  );
+}
+
+export function ToolFrame({ tool, context, onSelect, onStatus }) {
+  const frame = useRef(null);
+  const [srcDoc] = useState(documentForTool);
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (!loaded) return;
+    const receive = (event) => {
+      if (
+        event.source !== frame.current?.contentWindow ||
+        event.origin !== 'null'
+      )
+        return;
+      if (event.data?.type === 'rendered') onStatus(event.data.error);
+      if (
+        event.data?.type === 'select' &&
+        context.job?.quotes.some((q) => q.id === event.data.id)
+      )
+        onSelect(event.data.id);
+    };
+    window.addEventListener('message', receive);
+    frame.current.contentWindow.postMessage(
+      { type: 'run', tool, context },
+      '*',
+    );
+    return () => window.removeEventListener('message', receive);
+  }, [tool, context, loaded, onSelect, onStatus]);
+  return (
+    <iframe
+      ref={frame}
+      title={tool.title}
+      sandbox="allow-scripts"
+      srcDoc={srcDoc}
+      onLoad={() => setLoaded(true)}
+    />
+  );
+}

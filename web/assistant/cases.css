@@ -1,0 +1,149 @@
+.intake-card,
+.folder-sheet {
+  background: #fffefa;
+  border: 1px solid #cfd6c8;
+  border-radius: 9px;
+  padding: 20px;
+  margin: 14px 0;
+}
+.case-desk fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.case-desk label,
+.case-desk summary {
+  font-size: 13px;
+}
+.case-desk label {
+  display: block;
+  margin: 12px 0;
+  color: #46594b;
+}
+.case-desk input,
+.case-desk select,
+.case-desk textarea {
+  display: block;
+  width: 100%;
+  padding: 8px;
+  margin-top: 5px;
+  border: 1px solid #c5cdc0;
+  border-radius: 4px;
+  background: white;
+  font: inherit;
+  color: #25352a;
+}
+.inputs,
+.case-actions,
+.folder-sheet header,
+.history li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.inputs label {
+  flex: 1;
+  min-width: 0;
+}
+.case-actions {
+  margin: 12px 0;
+}
+.case-actions .share,
+.inputs .share {
+  margin-left: 0;
+}
+.case-desk audio {
+  width: 100%;
+  margin: 6px 0;
+}
+.case-desk details summary {
+  cursor: pointer;
+  color: #3b5541;
+  padding: 6px 0;
+}
+.edit-grid details {
+  border-bottom: 1px solid #dfe3da;
+}
+.stage-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+.stage-grid h3,
+.folder-sheet > h3 {
+  font-size: 16px;
+  margin: 10px 0;
+}
+.case-desk dl {
+  margin: 0;
+}
+.case-desk dl div {
+  border-top: 1px solid #dce0d5;
+  padding: 8px 0;
+}
+.case-desk dt,
+.folder-sheet small {
+  font-size: 12px;
+  color: #5c695f;
+  overflow-wrap: anywhere;
+}
+.case-desk dd {
+  font-size: 14px;
+  line-height: 1.4;
+  margin: 2px 0;
+  overflow-wrap: anywhere;
+}
+.pending {
+  color: #87613d;
+}
+.pending small {
+  display: block;
+}
+.next-question {
+  margin: 17px 0;
+  background: #edf2e8;
+  padding: 13px;
+  font-size: 14px;
+}
+.next-question b {
+  margin-right: 9px;
+}
+.history {
+  list-style: none;
+  padding: 0;
+  font-size: 13px;
+}
+.history li {
+  align-items: flex-start;
+  padding: 8px 0;
+}
+.history p {
+  line-height: 1.5;
+}
+@media (max-width: 680px) {
+  .inputs,
+  .stage-grid {
+    display: block;
+  }
+  .intake-card,
+  .folder-sheet {
+    padding: 15px;
+  }
+}
+.field-edit {
+  border: 0;
+  background: transparent;
+  padding: 1px 0;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+.field-edit span {
+  color: #6c7a6e;
+}
+.phone-intake iframe {width:100%; display:block; border:1px solid #cfd6c8; border-radius:9px; background:#fffefa;}
+.phone-live-grid {display:grid; grid-template-columns:1fr 1fr; gap:14px;}
+.phone-turns {max-height:22rem; overflow:auto;}
+.phone-turns p {margin:12px 0;}
+.phone-updated {background:#eef6e9;}
+@media(max-width:720px){.phone-live-grid {grid-template-columns:1fr; gap:0;}}

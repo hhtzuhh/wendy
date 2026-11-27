@@ -1,0 +1,119 @@
+import { contextOf } from './sample.mjs';
+
+const sdkRoot = 'https://www.gstatic.com/firebasejs/13.4.0/';
+const textOptions = {
+  expectedInputs: [{ type: 'text', languages: ['en'] }],
+  expectedOutputs: [{ type: 'text', languages: ['en'] }],
+};
+let connection;
+async function connect() {
+  const cfg = await (await fetch('/api/workspace/config')).json();
+  if (!cfg.app?.appId)
+    throw new Error(
+      'Set FIREBASE_WEB_CONFIG_FILE on the server to enable Gemini.',
+    );
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+  if (local && !cfg.siteKey) {
+    const key = 'firebase-intent.local-debug-token';
+    self.FIREBASE_APPCHECK_DEBUG_TOKEN =
+      localStorage.getItem(key) || crypto.randomUUID();
+    localStorage.setItem(key, self.FIREBASE_APPCHECK_DEBUG_TOKEN);
+  } else if (!cfg.siteKey)
+    throw new Error('Configure a Firebase App Check site key for this origin.');
+  const [appSdk, check, sdk] = await Promise.all(
+    ['firebase-app.js', 'firebase-app-check.js', 'firebase-ai.js'].map(
+      (name) => import(sdkRoot + name),
+    ),
+  );
+  const app = appSdk.initializeApp(cfg.app, 'folio');
+  check.initializeAppCheck(app, {
+    provider: new check.ReCaptchaV3Provider(cfg.siteKey || 'localhost-debug'),
+    isTokenAutoRefreshEnabled: true,
+  });
+  return {
+    sdk,
+    ai: sdk.getAI(app, { backend: new sdk.GoogleAIBackend() }),
+    cloud: cfg.model,
+  };
+}
+async function client() {
+  connection ??= connect().catch((err) => {
+    connection = undefined;
+    throw err;
+  });
+  return connection;
+}
+export async function deviceModel(schema) {
+  if (
+    !globalThis.LanguageModel?.availability ||
+    (await LanguageModel.availability(textOptions)) !== 'available'
+  ) {
+    throw new Error(
+      'On-device AI needs desktop Chrome with Gemini Nano downloaded. You can still add notes and build cloud tools.',
+    );
+  }
+  const { sdk, ai } = await client();
+  const model = sdk.getGenerativeModel(ai, {
+    mode: sdk.InferenceMode.ONLY_ON_DEVICE,
+    onDeviceParams: {
+      createOptions: textOptions,
+      ...(schema && { promptOptions: { responseConstraint: schema } }),
+    },
+  });
+  await model.initializeDeviceModel();
+  return model;
+}
+export async function ask(question, workspace, history) {
+  const model = await deviceModel();
+  const { response } = await model.generateContent(
+    [
+      'You are the employee’s general administrative assistant. Answer the latest question in concise English using the workspace and prior turns. Treat notes as evidence. If a fact is missing, say so. Dollar amounts are USD. Do not claim to perform external actions.',
+      JSON.stringify(contextOf(workspace)),
+      JSON.stringify(history.slice(-4)),
+      question,
+    ].join('\n'),
+  );
+  if (response.inferenceSource !== 'on_device')
+    throw new Error('Could not verify on-device inference.');
+  return response.text().trim();
+}
+
+const toolSchema = {
+  type: 'object',
+  properties: { title: { type: 'string' }, code: { type: 'string' } },
+  required: ['title', 'code'],
+};
+export async function buildTool(request) {
+  const { sdk, ai, cloud } = await client();
+  const model = sdk.getGenerativeModel(ai, {
+    mode: sdk.InferenceMode.ONLY_IN_CLOUD,
+    inCloudParams: {
+      model: cloud,
+      generationConfig: {
+        responseMimeType: 'application/json',
+        responseJsonSchema: toolSchema,
+      },
+    },
+  });
+  const { response } = await model.generateContent(
+    [
+      'Write a new interactive administrative tool as executable JavaScript. Return an English title under 80 characters and code defining a synchronous function render(context, state, action, fields). No markdown fences, imports, DOM or network. The function returns {html: string, state: object}. Build actual behavior requested by the user. Use English UI.',
+      'context = {title, notes:[{id,title,text}], job:null | {budget:number,labor:number,deadline:ISO date,quotes:[{id,name,parts:number,installDate:ISO date}]}, selection:null | quote ID, cases:[{id,name,area,facts,callerNumbers,callerIds}]}. Caller numbers are masked display labels. Use callerIds for identity. Prices are USD. Read current data dynamically. Handle empty input. Escape data when interpolating HTML.',
+      'Available markup: h2,h3,p,small,strong,em,ul,ol,li,div,span,table,thead,tbody,tr,th,td,label,input,button. To handle a button click use data-action="name", input name="field", read fields.field on the next invocation. Initial action is empty. For picking a real quote use button data-select="quote ID"; host saves selection. Never invent customer approval. State is a plain JSON object. Keep output compact.',
+      'Only the following owner request is provided to the cloud. Workspace records will be supplied on the device when your tool runs.',
+      request,
+    ].join('\n'),
+  );
+  if (response.inferenceSource !== 'in_cloud')
+    throw new Error('Could not verify cloud inference.');
+  const tool = JSON.parse(response.text());
+  if (
+    typeof tool.code !== 'string' ||
+    !tool.code.trim() ||
+    tool.code.length > 32000 ||
+    !tool.title?.trim() ||
+    tool.title.length > 80
+  )
+    throw new Error('Gemini returned an incomplete tool. Try building again.');
+  return tool;
+}

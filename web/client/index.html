@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Booking Copilot · Call desk</title>
+<link rel="stylesheet" href="/desk.css">
+<main>
+  <header><div class="wordmark">Booking Copilot</div><h1>Call desk</h1></header>
+  <section aria-labelledby="employee-heading">
+    <h2 id="employee-heading">Employee line</h2>
+    <form id="login">
+      <label for="code">Employee access code</label>
+      <div class="row"><input type="password" id="code" autocomplete="off" required><button>Go available</button></div>
+    </form>
+    <p id="registration" role="status">Offline</p>
+    <button type="button" id="offline" class="secondary" hidden>Go offline</button>
+  </section>
+  <section aria-labelledby="call-heading">
+    <h2 id="call-heading">Current call</h2>
+    <p id="call-status" role="status">No incoming call</p>
+    <div class="row"><button id="accept" disabled>Accept</button><button id="accept-ai" disabled>Accept with AI</button><button id="reject" class="secondary" disabled>Reject</button><button id="end" class="end" disabled>End call</button></div>
+    <dl><dt>Employee microphone</dt><dd id="local">Idle</dd><dt>Caller audio</dt><dd id="remote">Idle</dd></dl>
+  </section>
+  <section id="phone-intake" hidden><h2>AI receptionist</h2>
+    <p id="phone-status" role="status"></p><div id="phone-dialogue" role="log"></div><dl id="phone-facts"></dl>
+    <button id="retry-ai" hidden>Retry this step</button>
+  </section>
+  <button id="retry-call-save" hidden>Retry saving caller details</button>
+  <p id="message" role="alert"></p>
+  <a id="workspace-link" href="/workspace/#view=intake">Open assistant workspace</a>
+</main><script src="/twilio.min.js"></script><script type="module" src="/desk.mjs"></script>
+</html>

@@ -1,0 +1,152 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { recordCall, confirmCaseItem } from './case-records.mjs';
+import { example } from './assistant/sample.mjs';
+
+import {callerKey, protectCallRecords} from './caller-privacy.mjs';
+
+const queues = new Map();
+const valid = (v, max) =>
+  typeof v === 'string' && v.trim().length > 0 && v.length <= max;
+
+function update(current, op) {
+  if (op.type === 'create') {
+    if (current) throw new Error('Workspace already exists.');
+    if (op.sample) return structuredClone(example);
+    if (!valid(op.title, 100))
+      throw new Error('Enter a workspace name (up to 100 characters).');
+    return {
+      title: op.title.trim(),
+      notes: [],
+      job: null,
+      selection: null,
+      tools: [],
+    };
+  }
+  if (!current) throw new Error('Workspace is missing.');
+  switch (op.type) {
+    case 'delete-case': {
+      const index = current.cases?.findIndex((folder) => folder.id === op.id) ?? -1;
+      if (index < 0) throw new Error('Case folder not found.');
+      current.cases.splice(index, 1);
+      break;
+    }
+    case 'confirm-case-item':
+      confirmCaseItem(current, op);
+      break;
+    case 'incoming-call':
+    case 'file-call':
+      recordCall(current, op);
+      break;
+    case 'note':
+      if (
+        !valid(op.text, 4000) ||
+        !valid(op.title, 100) ||
+        current.notes.length >= 80
+      )
+        throw new Error('Use a shorter note or a new workspace.');
+      current.notes.push({
+        id: randomUUID(),
+        title: op.title.trim(),
+        text: op.text.trim(),
+      });
+      break;
+    case 'publish':
+      if (
+        !valid(op.tool?.title, 80) ||
+        !valid(op.tool?.code, 32000) ||
+        current.tools.length >= 30
+      )
+        throw new Error('This tool exceeds the workspace limits.');
+      current.tools.push({
+        id: randomUUID(),
+        title: op.tool.title.trim(),
+        code: op.tool.code,
+      });
+      break;
+    case 'select':
+      if (!current.job?.quotes.some((q) => q.id === op.id))
+        throw new Error('Unknown quote.');
+      current.selection = op.id;
+      break;
+    default:
+      throw new Error('Unknown action.');
+  }
+  return current;
+}
+
+export async function workspaceRequest(req, res) {
+  const send = (status, data) => {
+    res.writeHead(status, {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(JSON.stringify(data));
+  };
+  const token = /^Bearer ([\da-f]{32})$/.exec(
+    req.headers.authorization || '',
+  )?.[1];
+  if (!token) return send(401, { error: 'Open a valid workspace link.' });
+  const dir =
+    process.env.WORKSPACE_DATA_DIR ||
+    join(homedir(), '.local', 'share', 'folio-assistant');
+  const workspaceId = createHash('sha256').update(token).digest('hex');
+  const file = join(dir, workspaceId + '.json');
+  const load = async () => {
+    try {
+      return JSON.parse(await readFile(file, 'utf8'));
+    } catch (err) {
+      if (err.code === 'ENOENT') return null;
+      throw err;
+    }
+  };
+  try {
+    const reading = req.method === 'GET';
+    if (!reading && req.method !== 'POST')
+      return send(405, { error: 'Unsupported method.' });
+    let bytes = 0;
+    const parts = [];
+    for await (const chunk of req) {
+      if ((bytes += chunk.length) > 65536)
+        return send(413, { error: 'Request too large.' });
+      parts.push(chunk);
+    }
+    let op;
+    try {
+      if (!reading) op = JSON.parse(Buffer.concat(parts));
+    } catch {
+      return send(400, { error: 'Invalid request.' });
+    }
+    const task = (queues.get(file) || Promise.resolve())
+      .catch(() => {})
+      .then(async () => {
+        const current = await load();
+        if (reading && !current) return send(404, { error: 'Workspace not found.' });
+        let data;
+        try {
+          data = reading ? current : update(current, op);
+        } catch (err) {
+          return send(400, { error: err.message });
+        }
+        const changed = (data.inbox?.length || data.cases?.length) &&
+          protectCallRecords(data, await callerKey(dir), workspaceId);
+        if (reading && !changed) return send(200, data);
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+        const temp = file + '.' + randomUUID();
+        await writeFile(temp, JSON.stringify(data), { mode: 0o600 });
+        await rename(temp, file);
+        send(200, data);
+      });
+    queues.set(file, task);
+    try {
+      await task;
+    } finally {
+      if (queues.get(file) === task) queues.delete(file);
+    }
+  } catch {
+    send(500, { error: 'Could not read or save the workspace.' });
+  }
+}

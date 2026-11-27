@@ -1,0 +1,10 @@
+.DS_Store
+.local/
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+node_modules/
+dist/
+.caller-id-key*
