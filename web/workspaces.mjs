@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { recordCall, confirmCaseItem } from './case-records.mjs';
 import {defaultTemplate} from './assistant/case-fields.mjs';
+import {analyticsExample} from './assistant/analytics-data.mjs';
 import { example } from './assistant/sample.mjs';
 
 import {callerKey, protectCallRecords} from './caller-privacy.mjs';
@@ -15,6 +16,7 @@ const valid = (v, max) =>
 function update(current, op) {
   if (op.type === 'create') {
     if (current) throw new Error('Workspace already exists.');
+    if (op.sample === 'analytics') return analyticsExample();
     if (op.sample) return {...structuredClone(example),workOrderTemplate:defaultTemplate};
     if (!valid(op.title, 100))
       throw new Error('Enter a workspace name (up to 100 characters).');
@@ -34,11 +36,13 @@ function update(current, op) {
       const {id,label,question} = op.field || {};
       if (typeof id !== 'string' || !/^[a-z][a-zA-Z0-9]{0,47}$/.test(id) || id === 'stage' || id in Object.prototype ||
           !valid(label,80) || !valid(question,180)) throw Error('Check the field name and question.');
+      const type = op.field.type || 'text';
+      if (!['text','number'].includes(type)) throw Error('Choose a text or numeric field.');
       const existing = template.fields.find(f => f.id === id);
-      if (existing?.label === label.trim() && existing.question === question.trim()) break;
+      if (existing?.label === label.trim() && existing.question === question.trim() && (existing.type || 'text') === type) break;
       if (op.version !== template.version) throw Error('The template changed. Refresh the page and review the field again.');
       if (existing || template.fields.some(f => f.label.toLowerCase() === label.trim().toLowerCase())) throw Error('Choose a new field name and identifier.');
-      current.workOrderTemplate = {version:template.version+1, fields:[...template.fields,{id,label:label.trim(),question:question.trim()}]};
+      current.workOrderTemplate = {version:template.version+1, fields:[...template.fields,{id,label:label.trim(),question:question.trim(), ...(type === 'number' && {type})}]};
       break;
     }
     case 'delete-case': {

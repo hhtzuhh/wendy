@@ -649,3 +649,5 @@ h2 {
   .dock-items {flex-direction:row; max-width:72vw;}
   .dock-panel {top:auto; right:10px; bottom:calc(75px + env(safe-area-inset-bottom)); transform:none; width:calc(100% - 20px); max-height:70dvh;}
 }
+
+.analysis-prompts {display:flex; flex-wrap:wrap; gap:6px 14px; margin:0 12px 8px;}

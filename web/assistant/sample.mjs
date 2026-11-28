@@ -1,3 +1,4 @@
+import {numericValue} from './case-fields.mjs';
 export const example = {
   title: 'Kitchen faucet replacement',
   notes: [
@@ -34,7 +35,8 @@ export const example = {
   selection: null,
   tools: [],
 };
-export function contextOf({ title, notes, job, selection, cases = [] }) {
+export function contextOf({ title, notes, job, selection, cases = [], workOrderTemplate }) {
+  const numericFields = (workOrderTemplate?.fields || []).filter(field => field.type === 'number');
   return {
     title,
     notes,
@@ -46,6 +48,9 @@ export function contextOf({ title, notes, job, selection, cases = [] }) {
       area,
       stage,
       facts,
+      filedOn: calls.map(c => c.at).filter(Boolean).sort()[0]?.slice(0,10) || null,
+      numbers: Object.fromEntries(numericFields.map(({id}) => [id,numericValue(facts[id])])
+        .filter(([,value]) => value !== null)),
       callerIds: [...new Set(calls.map((c) => c.callerId).filter(Boolean))],
       callerNumbers: [...new Set(calls.map((c) => c.phone).filter(Boolean))],
     })),

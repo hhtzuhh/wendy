@@ -33,7 +33,7 @@ export function TemplateEditor({template, workspaceKey, onSaved}) {
         onChange={e => {setInstruction(e.target.value); setDraft(null); setMessage('');}}/>
     </label>
     <button className="share" disabled={!instruction.trim() || pending} onClick={propose}>Suggest field with Gemini</button>
-    {draft && <div className="next-question"><strong>{draft.field.label}</strong><p>{draft.field.question}</p>
+    {draft && <div className="next-question"><strong>{draft.field.label}{draft.field.type === 'number' && ' · Number'}</strong><p>{draft.field.question}</p>
       <button className="solid" disabled={pending} onClick={confirm}>Add field to template</button>
     </div>}
     <p role="status">{pending ? 'Working…' : message}</p>

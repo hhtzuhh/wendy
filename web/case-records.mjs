@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {maskPhoneText} from './client/caller-display.mjs';
-import { recordRows, stages } from './assistant/case-fields.mjs';
+import { numericValue, recordRows, stages } from './assistant/case-fields.mjs';
 
 const normalized = (text) =>
   text
@@ -59,6 +59,7 @@ export function recordCall(workspace, op) {
     if (value == null || value === '') continue;
     if (typeof value !== 'string' || value.length > 450)
       throw Error('Check the case fields before filing.');
+    if (workspace.workOrderTemplate?.fields.some(field => field.id === key && field.type === 'number') && numericValue(value) === null) continue;
     if (value.trim()) facts[key] = value.trim();
   }
   if (call.source === 'twilio' && !waiting)
@@ -140,6 +141,8 @@ export function confirmCaseItem(workspace, op) {
     op.value.length > 450
   )
     throw Error('Enter the confirmed detail.');
+  if (workspace.workOrderTemplate?.fields.some(field => field.id === op.field && field.type === 'number') && numericValue(op.value) === null)
+    throw Error('Enter a number for this field.');
   folder.facts[op.field] = op.value.trim();
   if (op.field === 'name' || op.field === 'area')
     folder[op.field] = op.value.trim();

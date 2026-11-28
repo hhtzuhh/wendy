@@ -82,7 +82,14 @@ export const stages = [
 ];
 export const fields = stages.flatMap(([, rows]) => rows);
 export function templateRows(template = defaultTemplate) {
-  return template.fields.map(({id,label,question}) => [id,label,question]);
+  return template.fields.map(({id,label,question,type}) => [id,label,question,type]);
+}
+
+export function numericValue(value) {
+  const raw = String(value ?? '').trim();
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(raw)) return null;
+  const number = Number(raw);
+  return Number.isFinite(number) ? number : null;
 }
 
 export function recordRows(template) {

@@ -62,7 +62,7 @@ export async function extractCase(transcript, existingModel, fields = templateRo
   const { response } = await model.generateContent(
     [
       'You extract facts from English construction intake calls. Use only statements actually made. Ignore greetings, role-play coaching, unanswered questions and suggestions. Each value must be a short exact substring from the transcript. Use the latest stated correction for each field. Omit missing fields. Use one entry per field. Do not repeat the field name inside the value.',
-      fields.map(([id, label, question]) => id + ' = ' + label + ' (' + question + ')').join('; '),
+      fields.map(([id, label, question, type]) => id + ' = ' + label + ' (' + question + ')' + (type === 'number' ? ' Return the numeric digits and decimal only, omitting the field if no numeric value is supported.' : '')).join('; '),
       'name: just the client name. area: just the neighborhood and city. address: full street address only; a nearby intersection or a promise to text an address does not count. visit: only an accepted time. Extract only the listed fields. Keep negative symptoms, targets and uncertainty in the wording.',
       'Call transcript:\n' + transcript,
     ].join('\n'),

@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
+import {WidgetChart} from './WidgetChart.jsx';
+import {chartData} from './chart-data.mjs';
 import widgetStyles from './widget-frame.css' with {type:'text'};
 
 // This function runs inside an opaque-origin iframe. Only its worker evaluates generated code.
-function runFrame() {
+function runFrame(validateChart) {
   const root = document.querySelector('main');
   new ResizeObserver(() => {
     parent.postMessage({type:'widget-height', height:Math.ceil(root.getBoundingClientRect().height)}, '*');
@@ -17,8 +19,8 @@ function runFrame() {
     state = {},
     worker,
     timeout;
-  function report(error, action) {
-    parent.postMessage({ type: 'rendered', error, initial: !action }, '*');
+  function report(error, action, chart = null) {
+    parent.postMessage({ type: 'rendered', error, chart, initial: !action }, '*');
   }
   function stop() {
     clearTimeout(timeout);
@@ -135,13 +137,15 @@ function runFrame() {
       if (message?.error) return fail('Widget error: ' + message.error);
       const data = message?.output;
       try {
-        if (typeof data?.html !== 'string' || data.html.length > 100000)
+        const chart = validateChart(data?.chart);
+        const html = data?.html ?? (chart ? '' : null);
+        if (typeof html !== 'string' || html.length > 100000)
           throw Error();
         const template = document.createElement('template');
-        template.innerHTML = data.html;
+        template.innerHTML = html;
         root.replaceChildren(...Array.from(template.content.childNodes, clean));
         styleButtonMatrices();
-        if (!root.textContent.trim() && !root.querySelector('input,button'))
+        if (!chart && !root.textContent.trim() && !root.querySelector('input,button'))
           throw Error();
         state = data.state || {};
         if (action && tool.placement === 'case') {
@@ -149,9 +153,9 @@ function runFrame() {
         }
         if (tool.placement === 'case' && !action)
           parent.postMessage({type:'widget-preview', summary:resultText(data.summary)}, '*');
-        report('', action);
-      } catch {
-        fail('The tool returned an empty or invalid screen.');
+        report('', action, chart);
+      } catch (err) {
+        fail(err.message || 'The tool returned an empty or invalid screen.');
       }
     };
     timeout = setTimeout(() => fail('The tool took too long to run.'), 4000);
@@ -195,7 +199,7 @@ function documentForTool() {
     nonce +
     '">(' +
     runFrame.toString() +
-    ')();<\/script></html>'
+    ')(' + chartData.toString() + ');<\/script></html>'
   );
 }
 
@@ -203,6 +207,7 @@ export function ToolFrame({ tool, context, onSelect, onStatus, initialState, onS
   const frame = useRef(null);
   const [srcDoc] = useState(documentForTool);
   const [loaded, setLoaded] = useState(false);
+  const [chart, setChart] = useState(null);
   const [height, setHeight] = useState(null);
   const handlers = useRef();
   handlers.current = {onState, onStatus, onSelect, onPreview};
@@ -215,7 +220,10 @@ export function ToolFrame({ tool, context, onSelect, onStatus, initialState, onS
         event.origin !== 'null'
       )
         return;
-      if (event.data?.type === 'rendered') handlers.current.onStatus(event.data.error, event.data.initial);
+      if (event.data?.type === 'rendered') {
+        setChart(event.data.chart);
+        handlers.current.onStatus(event.data.error, event.data.initial);
+      }
       if (event.data?.type === 'widget-height' && Number.isFinite(event.data.height) && event.data.height > 0)
         setHeight(Math.min(720, event.data.height));
       if (event.data?.type === 'widget-state') handlers.current.onState?.(event.data.state, event.data.summary);
@@ -234,6 +242,8 @@ export function ToolFrame({ tool, context, onSelect, onStatus, initialState, onS
     return () => window.removeEventListener('message', receive);
   }, [tool, context, loaded]);
   return (
+    <>
+    {chart && <WidgetChart chart={chart}/>}
     <iframe
       ref={frame}
       title={tool.title}
@@ -242,5 +252,6 @@ export function ToolFrame({ tool, context, onSelect, onStatus, initialState, onS
       srcDoc={srcDoc}
       onLoad={() => setLoaded(true)}
     />
+    </>
   );
 }

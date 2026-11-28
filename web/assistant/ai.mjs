@@ -103,10 +103,10 @@ async function cloudJson(schema, prompt) {
 
 export function suggestTemplateField(instruction, template) {
   return cloudJson({
-    type:'object', required:['id','label','question'],
-    properties:{id:{type:'string'},label:{type:'string'},question:{type:'string'}}
+    type:'object', required:['id','label','question','type'],
+    properties:{id:{type:'string'},label:{type:'string'},question:{type:'string'},type:{type:'string',enum:['text','number']}}
   }, [
-    'Propose one new short English text field for this blank work order. Use a new stable lowerCamelCase ID, a brief label and one plain question. Return only its definition.',
+    'Propose one new English field (type number for numeric quantities and prices, otherwise text) for this blank work order. Use a new stable lowerCamelCase ID, a brief label and one plain question. Return only its definition.',
     JSON.stringify(template.fields), instruction
   ].join('\n'));
 }
@@ -119,6 +119,8 @@ export async function buildTool(request, placement = 'workspace', template, repa
       'Express grids structurally: for a three-column layout use <div data-columns="3"> with one child per cell, or a table with explicit rows and cells. Grid column counts 2 through 6 are supported. Give each interactive cell an aria-label including its position. Do not depend on CSS classes or style tags.',
       placement === 'case' ? caseWidgetInstructions(template) : 'context = {title, notes:[{id,title,text}], job:null | {budget:number,labor:number,deadline:ISO date,quotes:[{id,name,parts:number,installDate:ISO date}]}, selection:null | quote ID, cases:[{id,name,area,facts,callerNumbers,callerIds}]}. Caller numbers are masked display labels. Use callerIds for identity. Prices are USD. Read current data dynamically. Handle empty input. Escape data when interpolating HTML.',
       'Available markup: h2,h3,p,small,strong,em,ul,ol,li,div,span,table,thead,tbody,tr,th,td,label,input,button. To handle a button click use data-action="name", input name="field", read fields.field on the next invocation. Initial action is empty. Workspace-level tools only: for picking a real quote use button data-select="quote ID"; host saves selection. Never invent customer approval. State is a plain JSON object. Keep output compact.',
+      'The tool may return {html, state, chart:{type, title, unit, points:[{label,value}]}}. Chart types: bar (categories), line (ISO YYYY-MM-DD dates on a time axis), map (Manhattan neighborhood names, aggregated nonnegative counts). Return one chart per view. Each point has a string label and a finite numeric value. Use chart objects for requested graphics. The host plots them locally and provides the data table. Use html for filters, controls or a short explanation. The chart already has its title, values and labels, so omit duplicate headings and tables from html. For missing data use an empty points array, never invent observations.',
+      ...(placement === 'workspace' ? ['Each context.cases item is one filed work order. area is its neighborhood, filedOn is its earliest call date (YYYY-MM-DD or null), facts holds text values, numbers holds finite values from confirmed numeric fields (missing keys have no value). For prices match the material and price unit (ft means foot), use comparable observations only, and group by actual dates. The workspace field definitions are: ' + JSON.stringify(template?.fields || [])] : []),
       'Only the following owner request is provided to the cloud. Workspace records will be supplied on the device when your tool runs.',
       request,
       ...(repair ? ['Repair the draft below using its preview error. Keep the requested behavior. Return the complete corrected tool.', JSON.stringify(repair)] : []),

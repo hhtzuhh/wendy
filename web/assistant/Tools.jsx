@@ -1,6 +1,7 @@
 import React, {useMemo, useRef, useState} from 'react';
 import {ChevronRight, Layers2, PanelsTopLeft, Plus, X} from 'lucide-react';
 import {contextOf, example} from './sample.mjs';
+import {analyticsExample, mapPrompt, pricePrompt} from './analytics-data.mjs';
 import {buildTool} from './ai.mjs';
 import {caseWidgetContext, hoursExample, previewCase} from './case-widget.mjs';
 import {request} from './store.mjs';
@@ -38,7 +39,8 @@ function InstalledWidget({widget, folder, template, workspaceKey, onSaved}) {
   </article>;
 }
 
-const exampleWorkspace = contextOf(example);
+const sampleCases = analyticsExample();
+const exampleWorkspace = contextOf({...example, cases:sampleCases.cases, workOrderTemplate:sampleCases.workOrderTemplate});
 const shortName = title => title.trim().split(/\s+/).slice(0,2).map(word => word[0]).join('').toUpperCase();
 const scopeLabel = tool => tool.placement === 'case' ? 'Case widget' : 'Workspace tool';
 
@@ -105,8 +107,13 @@ export function ToolLibrary({tools, workspaceKey, onSaved, onLaunch, seed, templ
       <textarea aria-label="Describe your tool" rows="3" value={prompt} maxLength={3000} disabled={!!busy}
         placeholder={scope === 'case' ? 'Build a callback checklist from the open case…' : 'Build a comparison of the quotes in my workspace…'}
         onChange={e => {setPrompt(e.target.value); setDraft(null);}}/>
+      {scope === 'workspace' && <div className="analysis-prompts">
+        {[[mapPrompt,'Map cases by area'],[pricePrompt,'Plot material prices']].map(([instruction,label]) =>
+          <button type="button" className="text-btn" key={label} disabled={!!busy}
+            onClick={() => {setPrompt(instruction); setDraft(null);}}>{label}</button>)}
+      </div>}
       <div className="composer-foot">
-        {scope === 'case' ? <button className="text-btn" type="button" disabled={!!busy} onClick={() => preview(hoursExample,'case')}>Try crew-hours example</button> : <span>Workspace notes and job details</span>}
+        {scope === 'case' ? <button className="text-btn" type="button" disabled={!!busy} onClick={() => preview(hoursExample,'case')}>Try crew-hours example</button> : <span>Uses all cases in this workspace</span>}
         <button className="solid" disabled={!prompt.trim() || !!busy}>{busy === 'generate' ? 'Generating…' : 'Generate with Gemini'}</button>
       </div>
     </form>

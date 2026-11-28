@@ -71,6 +71,8 @@ function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, te
             >
               <input
                 autoFocus
+                type={template.fields.find(f => f.id === key)?.type === 'number' ? 'number' : 'text'}
+                step="any"
                 aria-label={'Confirmed ' + label}
                 value={value}
                 maxLength={450}
@@ -581,6 +583,8 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
               <label key={key}>
                 {label}
                 <input
+                  type={template.fields.find(f => f.id === key)?.type === 'number' ? 'number' : 'text'}
+                  step="any"
                   value={facts[key] || ''}
                   maxLength={450}
                   disabled={working}

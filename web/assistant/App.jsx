@@ -28,6 +28,7 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react';
+import {mapPrompt} from './analytics-data.mjs';
 import { ask } from './ai.mjs';
 import {PhoneIntake} from './PhoneIntake.jsx';
 import { CaseDesk } from './CaseDesk.jsx';
@@ -218,11 +219,11 @@ function App() {
       await navigator.clipboard.writeText(location.href);
       setNotice('Workspace edit link copied.');
     });
-  const create = (e) => {
+  const create = (e, sample) => {
     e.preventDefault();
     task('Create workspace', async () => {
       const next = newKey(),
-        updated = await request(next, { type: 'create', title: newName });
+        updated = await request(next, { type: 'create', title: newName, sample });
       remember(next, updated.title);
       setSession({ key: next, data: updated });
       setCreating(false);
@@ -230,9 +231,9 @@ function App() {
       setMessages([]);
       setOpenTool('');
       setActiveCase('');
-      setBuilder({seed:'',serial:0});
+      setBuilder({seed:sample === 'analytics' ? mapPrompt : '',serial:0});
       setText('');
-      go('desk');
+      go(sample === 'analytics' ? 'tools' : 'desk');
     });
   };
   function nav(label, id, Icon, count) {
@@ -561,7 +562,8 @@ function App() {
         <div className="overlay">
           <form className="dialog" onSubmit={create}>
             <h2>New workspace</h2>
-            <p>Start with an empty notebook and tool library.</p>
+            <p>Start empty or explore eight fictional Manhattan work orders with recorded material prices.</p>
+            <button type="button" disabled={!!busy} onClick={e => create(e,'analytics')}>Open sample work orders</button>
             <label>
               Workspace name
               <input
