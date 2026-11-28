@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { recordCall, confirmCaseItem } from '../case-records.mjs';
-import { supportedFacts } from '../assistant/case-fields.mjs';
+import { defaultTemplate, supportedFacts, templateRows } from '../assistant/case-fields.mjs';
 import { caption, paths } from '../assistant/call-samples.mjs';
 
 const sample = () => ({
@@ -169,4 +169,22 @@ test('late transcript autosaves preserve newer drafts and cannot replace filed h
   assert.equal(w.inbox.length,0);
   assert.equal(w.cases[0].calls[0].incomplete,true);
   assert.match(w.cases[0].calls[0].transcript,/Hello/);
+});
+
+
+test('human intake extracts only supported evidence for the active work order', async () => {
+  const {extractCase} = await import('../assistant/call-inference.mjs');
+  const transcript = 'The owner supplies the faucet. There is no bathroom leak.';
+  const claims = [
+    {field:'materialSource',value:'The owner'},
+    {field:'leak',value:'There is no bathroom leak.'},
+    {field:'address',value:'999 Invented Street'},
+  ];
+  const model = {generateContent:async () => ({
+    response:{inferenceSource:'on_device',text:() => JSON.stringify({facts:claims})},
+  })};
+  const custom = {id:'materialSource',label:'Material source',question:'Who supplies the materials?'};
+  const fields = templateRows({fields:[...defaultTemplate.fields,custom]});
+  assert.deepEqual(await extractCase(transcript,model), {});
+  assert.deepEqual(await extractCase(transcript,model,fields), {materialSource:'The owner'});
 });

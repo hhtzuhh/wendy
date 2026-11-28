@@ -84,7 +84,7 @@ const toolSchema = {
   properties: { title: { type: 'string' }, code: { type: 'string' } },
   required: ['title', 'code'],
 };
-export async function buildTool(request, placement = 'workspace') {
+async function cloudJson(schema, prompt) {
   const { sdk, ai, cloud } = await client();
   const model = sdk.getGenerativeModel(ai, {
     mode: sdk.InferenceMode.ONLY_IN_CLOUD,
@@ -92,22 +92,35 @@ export async function buildTool(request, placement = 'workspace') {
       model: cloud,
       generationConfig: {
         responseMimeType: 'application/json',
-        responseJsonSchema: toolSchema,
+        responseJsonSchema: schema,
       },
     },
   });
-  const { response } = await model.generateContent(
+  const {response} = await model.generateContent(prompt);
+  if (response.inferenceSource !== 'in_cloud') throw Error('Could not verify cloud inference.');
+  return JSON.parse(response.text());
+}
+
+export function suggestTemplateField(instruction, template) {
+  return cloudJson({
+    type:'object', required:['id','label','question'],
+    properties:{id:{type:'string'},label:{type:'string'},question:{type:'string'}}
+  }, [
+    'Propose one new short English text field for this blank work order. Use a new stable lowerCamelCase ID, a brief label and one plain question. Return only its definition.',
+    JSON.stringify(template.fields), instruction
+  ].join('\n'));
+}
+
+export async function buildTool(request, placement = 'workspace', template) {
+  const tool = await cloudJson(toolSchema,
     [
       'Write a new interactive administrative tool as executable JavaScript. Return an English title under 80 characters and code defining a synchronous function render(context, state, action, fields). No markdown fences, imports, DOM or network. The function returns {html: string, state: object}. Build actual behavior requested by the user. Use English UI.',
-      placement === 'case' ? caseWidgetInstructions() : 'context = {title, notes:[{id,title,text}], job:null | {budget:number,labor:number,deadline:ISO date,quotes:[{id,name,parts:number,installDate:ISO date}]}, selection:null | quote ID, cases:[{id,name,area,facts,callerNumbers,callerIds}]}. Caller numbers are masked display labels. Use callerIds for identity. Prices are USD. Read current data dynamically. Handle empty input. Escape data when interpolating HTML.',
+      placement === 'case' ? caseWidgetInstructions(template) : 'context = {title, notes:[{id,title,text}], job:null | {budget:number,labor:number,deadline:ISO date,quotes:[{id,name,parts:number,installDate:ISO date}]}, selection:null | quote ID, cases:[{id,name,area,facts,callerNumbers,callerIds}]}. Caller numbers are masked display labels. Use callerIds for identity. Prices are USD. Read current data dynamically. Handle empty input. Escape data when interpolating HTML.',
       'Available markup: h2,h3,p,small,strong,em,ul,ol,li,div,span,table,thead,tbody,tr,th,td,label,input,button. To handle a button click use data-action="name", input name="field", read fields.field on the next invocation. Initial action is empty. Workspace-level tools only: for picking a real quote use button data-select="quote ID"; host saves selection. Never invent customer approval. State is a plain JSON object. Keep output compact.',
       'Only the following owner request is provided to the cloud. Workspace records will be supplied on the device when your tool runs.',
       request,
     ].join('\n'),
   );
-  if (response.inferenceSource !== 'in_cloud')
-    throw new Error('Could not verify cloud inference.');
-  const tool = JSON.parse(response.text());
   if (
     typeof tool.code !== 'string' ||
     !tool.code.trim() ||

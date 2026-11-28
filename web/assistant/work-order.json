@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "fields": [
+    {"id": "name", "label": "Customer name", "question": "What name should I put on the job?"},
+    {"id": "scope", "label": "Work requested", "question": "What would you like done?"},
+    {"id": "area", "label": "Job location", "question": "Which neighborhood or city is the job in?"},
+    {"id": "address", "label": "Street address", "question": "What is the street address?"},
+    {"id": "visit", "label": "Agreed visit", "question": "When did you agree to meet?"}
+  ]
+}

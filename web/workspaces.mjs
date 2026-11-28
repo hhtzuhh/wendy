@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { recordCall, confirmCaseItem } from './case-records.mjs';
+import {defaultTemplate} from './assistant/case-fields.mjs';
 import { example } from './assistant/sample.mjs';
 
 import {callerKey, protectCallRecords} from './caller-privacy.mjs';
@@ -14,11 +15,12 @@ const valid = (v, max) =>
 function update(current, op) {
   if (op.type === 'create') {
     if (current) throw new Error('Workspace already exists.');
-    if (op.sample) return structuredClone(example);
+    if (op.sample) return {...structuredClone(example),workOrderTemplate:defaultTemplate};
     if (!valid(op.title, 100))
       throw new Error('Enter a workspace name (up to 100 characters).');
     return {
       title: op.title.trim(),
+      workOrderTemplate: defaultTemplate,
       notes: [],
       job: null,
       selection: null,
@@ -27,6 +29,18 @@ function update(current, op) {
   }
   if (!current) throw new Error('Workspace is missing.');
   switch (op.type) {
+    case 'add-template-field': {
+      const template = current.workOrderTemplate || defaultTemplate;
+      const {id,label,question} = op.field || {};
+      if (typeof id !== 'string' || !/^[a-z][a-zA-Z0-9]{0,47}$/.test(id) || id === 'stage' || id in Object.prototype ||
+          !valid(label,80) || !valid(question,180)) throw Error('Check the field name and question.');
+      const existing = template.fields.find(f => f.id === id);
+      if (existing?.label === label.trim() && existing.question === question.trim()) break;
+      if (op.version !== template.version) throw Error('The template changed. Refresh the page and review the field again.');
+      if (existing || template.fields.some(f => f.label.toLowerCase() === label.trim().toLowerCase())) throw Error('Choose a new field name and identifier.');
+      current.workOrderTemplate = {version:template.version+1, fields:[...template.fields,{id,label:label.trim(),question:question.trim()}]};
+      break;
+    }
     case 'delete-case': {
       const index = current.cases?.findIndex((folder) => folder.id === op.id) ?? -1;
       if (index < 0) throw new Error('Case folder not found.');
@@ -162,6 +176,7 @@ export async function workspaceRequest(req, res) {
         } catch (err) {
           return send(400, { error: err.message });
         }
+        data.workOrderTemplate ??= defaultTemplate;
         const changed = (data.inbox?.length || data.cases?.length) &&
           protectCallRecords(data, await callerKey(dir), workspaceId);
         if (reading && !changed) return send(200, data);

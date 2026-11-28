@@ -56,6 +56,30 @@ test('two clients see the same published tool and selection, with independent wo
   ).json();
   assert.deepEqual(blank.notes, []);
   assert.equal(blank.job, null);
+
+  const base = state.workOrderTemplate;
+  assert.deepEqual(base.fields.map(field => field.id), ['name','scope','area','address','visit']);
+  const field = {id:'materialSource', label:'Material source', question:'Who supplies the materials?'};
+  const add = {type:'add-template-field', field, version:base.version};
+  await call(key, add);
+  const saved = await (await call(key, add)).json();
+  assert.deepEqual(saved.workOrderTemplate, {version:2, fields:[...base.fields, field]});
+  assert.deepEqual((await (await call(other)).json()).workOrderTemplate, base);
+  assert.equal((await call(key, {...add, field:{...field,id:'supplier',label:'Supplier'}})).status,400);
+
+  const intake = {source:'simulation',id:'sim-'+randomUUID(),at:new Date().toISOString()};
+  const transcript = 'The owner supplies the faucet.';
+  const filed = await (await call(key, {type:'file-call',call:intake,transcript,
+    facts:{name:'Alex',area:'Manhattan',materialSource:'The owner',guess:'store'}})).json();
+  const folder = filed.cases[0];
+  assert.equal(folder.createdWithTemplateVersion, 2);
+  assert.equal(folder.facts.materialSource, 'The owner');
+  assert.equal(folder.facts.guess, undefined);
+  await call(key, {type:'confirm-case-item',id:folder.id,field:'materialSource',value:'Supplier confirmed'});
+  const updated = (await (await call(key)).json()).cases[0];
+  assert.equal(updated.facts.materialSource, 'Supplier confirmed');
+  assert.equal(updated.calls[0].transcript, transcript);
+  assert.equal(updated.calls[0].facts.materialSource, 'The owner');
 });
 
 test('installed widgets share code and keep independent, revision-checked case results', async t => {
@@ -125,7 +149,9 @@ test('caller identity survives filing and legacy reads without exposing the orig
     assert.ok(!(await readFile(file,'utf8')).includes(raw));
     return JSON.parse(body);
   }
-  const entry = (await request()).inbox[0];
+  const legacy = await request();
+  assert.equal(legacy.workOrderTemplate.fields.length,5);
+  const entry = legacy.inbox[0];
   assert.equal(entry.phone,'212•••••••');
   assert.match(entry.callerId,/^[a-f0-9]{64}$/);
   const state = await request({type:'file-call',call:entry,facts:{callbackNumber:raw}});

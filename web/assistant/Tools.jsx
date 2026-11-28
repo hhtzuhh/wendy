@@ -6,8 +6,8 @@ import {caseWidgetContext, hoursExample, previewCase} from './case-widget.mjs';
 import {request} from './store.mjs';
 import {ToolFrame} from './ToolFrame.jsx';
 
-function InstalledWidget({widget, folder, workspaceKey, onSaved}) {
-  const context = useMemo(() => caseWidgetContext(folder), [folder]);
+function InstalledWidget({widget, folder, template, workspaceKey, onSaved}) {
+  const context = useMemo(() => caseWidgetContext(folder,template), [folder,template]);
   const record = folder.widgetResults?.[widget.id];
   const [pending,setPending] = useState(null);
   const [busy,setBusy] = useState(false);
@@ -42,7 +42,7 @@ const exampleWorkspace = contextOf(example);
 const shortName = title => title.trim().split(/\s+/).slice(0,2).map(word => word[0]).join('').toUpperCase();
 const scopeLabel = tool => tool.placement === 'case' ? 'Case widget' : 'Workspace tool';
 
-export function ToolLibrary({tools, workspaceKey, onSaved, onLaunch, seed}) {
+export function ToolLibrary({tools, workspaceKey, onSaved, onLaunch, seed, template}) {
   const [scope,setScope] = useState(seed ? 'workspace' : 'case');
   const [prompt,setPrompt] = useState(seed);
   const [draft,setDraft] = useState(null);
@@ -57,7 +57,7 @@ export function ToolLibrary({tools, workspaceKey, onSaved, onLaunch, seed}) {
     e.preventDefault();
     if (!prompt.trim()) return;
     setBusy('generate'); setDraft(null); setError('');
-    try {preview(await buildTool(prompt.trim(),scope),scope);}
+    try {preview(await buildTool(prompt.trim(),scope,template),scope);}
     catch (err) {setError(err.message);}
     finally {setBusy('');}
   }
@@ -138,7 +138,7 @@ export function ToolDock({tools, activeId, onLaunch, onLibrary, workspace, works
           {workspace.cases.map(c => <option value={c.id} key={c.id}>{c.name} · {c.area}</option>)}
         </select></label>
         <InstalledWidget key={[active.id,folder.id,folder.widgetResults?.[active.id]?.revision || 0].join(':')}
-          widget={active} folder={folder} workspaceKey={workspaceKey} onSaved={onSaved}/>
+          widget={active} folder={folder} template={workspace.workOrderTemplate} workspaceKey={workspaceKey} onSaved={onSaved}/>
       </> : <p>File a call in Cases to use this widget.</p>) : <div className="tool-screen">
         <ToolFrame key={active.id} tool={active} context={context} onStatus={setError} onSelect={onSelect}/>
         {error && <p role="alert">{error}</p>}

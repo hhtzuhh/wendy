@@ -1,3 +1,6 @@
+import defaultTemplate from './work-order.json' with {type:'json'};
+export {defaultTemplate};
+
 export const stages = [
   [
     'Intake',
@@ -78,14 +81,24 @@ export const stages = [
   ],
 ];
 export const fields = stages.flatMap(([, rows]) => rows);
-export function supportedFacts(transcript, items) {
+export function templateRows(template = defaultTemplate) {
+  return template.fields.map(({id,label,question}) => [id,label,question]);
+}
+
+export function recordRows(template) {
+  const rows = templateRows(template);
+  const ids = new Set(rows.map(([id]) => id));
+  return [...rows, ...fields.filter(([id]) => !ids.has(id))];
+}
+
+export function supportedFacts(transcript, items, allowed = fields) {
   const normalize = (value) => value.replace(/\s+/g, ' ').trim().toLowerCase();
   const spoken = normalize(transcript);
   const facts = {};
   for (const item of items || []) {
     const quote = typeof item?.value === 'string' ? item.value.trim() : '';
     if (
-      !fields.some(([id]) => id === item?.field) ||
+      !allowed.some(([id]) => id === item?.field) ||
       !quote ||
       quote.length > 450 ||
       !spoken.includes(normalize(quote))
@@ -143,10 +156,10 @@ export function supportedFacts(transcript, items) {
       ) &&
       !/\b(?:if|could|maybe|possibly)\b/i.test(line),
   );
-  if (distances.length === 1) facts.move = distances[0];
+  if (allowed.some(([id]) => id === 'move') && distances.length === 1) facts.move = distances[0];
   const leaks = statements.filter((line) => /\bleak(?:s|ing)?\b/i.test(line));
   if (
-    leaks.length === 1 &&
+    allowed.some(([id]) => id === 'leak') && leaks.length === 1 &&
     /\b(?:no|without)\s+(?:[a-z]+\s+){0,2}leaks?\b/i.test(leaks[0])
   )
     facts.leak = leaks[0];

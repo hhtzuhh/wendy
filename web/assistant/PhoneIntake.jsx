@@ -2,12 +2,12 @@ import React, {useEffect, useRef, useState} from 'react';
 import {maskedPhone, maskPhoneText} from '../client/caller-display.mjs';
 import {liveIntake} from './live-intake.mjs';
 import {transcribeSegment, extractCase, caseModel} from './call-inference.mjs';
-import {fields, stages} from './case-fields.mjs';
+import {recordRows, templateRows} from './case-fields.mjs';
 
-export function PhoneIntake({workspaceKey, folders, onOpenCase, onFiled}) {
+export function PhoneIntake({workspaceKey, folders, template, onOpenCase, onFiled}) {
   const frame = useRef(null);
   const cases = useRef();
-  cases.current = {folders, onOpenCase};
+  cases.current = {folders, onOpenCase, template};
   const filed = useRef(onFiled);
   filed.current = onFiled;
   const [height, setHeight] = useState(250);
@@ -27,6 +27,7 @@ export function PhoneIntake({workspaceKey, folders, onOpenCase, onFiled}) {
       const folder = original && cases.current.folders.find(f => f.calls.some(c => c.id === original || c.returnOf === original));
       if (folder) cases.current.onOpenCase(folder.id);
       const previous = folder?.facts || {};
+      const fields = templateRows(cases.current.template);
       let facts = {}, transcript = '', model, extractionError, fieldTimeout = false;
       let checkpoint = Promise.resolve();
       let incomplete = false;
@@ -53,9 +54,9 @@ export function PhoneIntake({workspaceKey, folders, onOpenCase, onFiled}) {
                 deadline.addEventListener('abort',fail,{once:true});
               });
               const inference = async () => {
-                model ??= await caseModel();
+                model ??= await caseModel(fields);
                 deadline.throwIfAborted();
-                return extractCase(text,model);
+                return extractCase(text,model,fields);
               };
               let latest;
               try { latest = await Promise.race([inference(),limit]); }
@@ -135,6 +136,7 @@ export function PhoneIntake({workspaceKey, folders, onOpenCase, onFiled}) {
       for (const control of running) control.abort();
     };
   }, []);
+  const fields = draft?.mode === 'human' ? templateRows(template) : recordRows(template);
   const next = fields.find(([key])=>key === draft?.next);
   return <div className="case-desk phone-intake">
     <iframe ref={frame} title="Twilio phone controls" allow="microphone; autoplay"
@@ -148,11 +150,11 @@ export function PhoneIntake({workspaceKey, folders, onOpenCase, onFiled}) {
         {draft.checkpointError && !draft.saved && <p role="alert">A transcript autosave failed. Keep the desk open until the call is filed.</p>}
         {draft.phone && <p>Caller ID · {draft.phone}</p>}
         {next && <p className="next-question">Asking about <b>{next[1]}</b></p>}
-        <dl>{stages.flatMap(([stage,rows])=>rows.filter(([id])=>stage==='Intake' ||
+        <dl>{fields.filter(([id])=>draft.mode === 'human' || ['name','scope','area'].includes(id) ||
           draft.facts[id] || draft.deferred.includes(id) || id===draft.next).map(([id,label])=>
           <div key={id} className={draft.changed.includes(id) ? 'phone-updated' : ''}>
             <dt>{label}</dt><dd>{(id === 'callbackNumber' && draft.facts[id] ? maskedPhone(draft.facts[id]) || 'Number withheld' : maskPhoneText(draft.facts[id])) || (draft.deferred.includes(id) ? 'Follow up' : 'Awaiting answer')}</dd>
-          </div>))}</dl>
+          </div>)}</dl>
       </section>
       <details className="intake-card" open={draft.mode !== 'human' || undefined}><summary>Conversation</summary>
         <div role="log" className="phone-turns" ref={node=>{if(node) node.scrollTop=node.scrollHeight}}>

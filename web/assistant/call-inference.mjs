@@ -1,5 +1,5 @@
 import { deviceModel } from './ai.mjs';
-import { fields, supportedFacts } from './case-fields.mjs';
+import { templateRows, supportedFacts } from './case-fields.mjs';
 
 export async function transcribeSegment(audio, signal) {
   const options = {
@@ -39,7 +39,7 @@ export async function transcribeSegment(audio, signal) {
   }
 }
 
-const schema = {
+const schema = fields => ({
   type: 'object',
   properties: {
     facts: {
@@ -55,15 +55,15 @@ const schema = {
     },
   },
   required: ['facts'],
-};
-export const caseModel = () => deviceModel(schema);
-export async function extractCase(transcript, existingModel) {
-  const model = existingModel || await caseModel();
+});
+export const caseModel = (fields = templateRows()) => deviceModel(schema(fields));
+export async function extractCase(transcript, existingModel, fields = templateRows()) {
+  const model = existingModel || await caseModel(fields);
   const { response } = await model.generateContent(
     [
       'You extract facts from English construction intake calls. Use only statements actually made. Ignore greetings, role-play coaching, unanswered questions and suggestions. Each value must be a short exact substring from the transcript. Use the latest stated correction for each field. Omit missing fields. Use one entry per field. Do not repeat the field name inside the value.',
-      fields.map(([id, label]) => id + ' = ' + label).join('; '),
-      'name: just the client name. area: just the neighborhood and city. address: full street address only; a nearby intersection or a promise to text an address does not count. move: only if distance is known. amps: only a stated numeric capacity. visit: only an accepted time. Distinguish confirmed appliances from possible items. Do not claim a completed survey or a sent quote based on a future plan. Keep negative symptoms, targets and uncertainty in the wording.',
+      fields.map(([id, label, question]) => id + ' = ' + label + ' (' + question + ')').join('; '),
+      'name: just the client name. area: just the neighborhood and city. address: full street address only; a nearby intersection or a promise to text an address does not count. visit: only an accepted time. Extract only the listed fields. Keep negative symptoms, targets and uncertainty in the wording.',
       'Call transcript:\n' + transcript,
     ].join('\n'),
   );
@@ -72,5 +72,5 @@ export async function extractCase(transcript, existingModel) {
   const output = JSON.parse(response.text());
   if (!Array.isArray(output.facts))
     throw Error('No usable fields returned. Check the transcript and retry.');
-  return supportedFacts(transcript, output.facts);
+  return supportedFacts(transcript, output.facts, fields);
 }

@@ -523,7 +523,7 @@ function App() {
                     onClick={() => chooseCaseTab(id)}>{label}</button>)}
               </div>}
               {phoneOpened && <div hidden={view !== 'cases' || caseTab !== 'phone'}>
-                <PhoneIntake key={key} workspaceKey={key} folders={data.cases || []} onOpenCase={setActiveCase}
+                <PhoneIntake template={data.workOrderTemplate} key={key} workspaceKey={key} folders={data.cases || []} onOpenCase={setActiveCase}
                   onFiled={(updated,id) => {saved(updated); setActiveCase(id);}}/>
               </div>}
               {view === 'cases' && <CaseDesk key={key} workspaceKey={key} data={data}
@@ -548,7 +548,7 @@ function App() {
               )}
               <div hidden={view !== 'tools'}>
                 <ToolLibrary key={key + ':' + builder.serial} tools={tools} workspaceKey={key}
-                  seed={builder.seed} onSaved={saved} onLaunch={setOpenTool}/>
+                  template={data.workOrderTemplate} seed={builder.seed} onSaved={saved} onLaunch={setOpenTool}/>
               </div>
             </>
           )}

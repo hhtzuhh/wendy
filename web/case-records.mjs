@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {maskPhoneText} from './client/caller-display.mjs';
-import { fields, stages } from './assistant/case-fields.mjs';
+import { recordRows, stages } from './assistant/case-fields.mjs';
 
 const normalized = (text) =>
   text
@@ -52,6 +52,7 @@ export function recordCall(workspace, op) {
     if (!waiting) workspace.inbox.push(call);
     return;
   }
+  const fields = recordRows(workspace.workOrderTemplate);
   const facts = {};
   for (const [key] of fields) {
     const value = op.facts?.[key];
@@ -95,6 +96,7 @@ export function recordCall(workspace, op) {
   if (!folder) {
     folder = {
       id: randomUUID(),
+      createdWithTemplateVersion: workspace.workOrderTemplate?.version || 1,
       name: facts.name || 'Customer to confirm',
       area: facts.area || 'Location to confirm',
       stage:
@@ -132,7 +134,7 @@ export function confirmCaseItem(workspace, op) {
     return;
   }
   if (
-    !fields.some(([key]) => key === op.field) ||
+    !recordRows(workspace.workOrderTemplate).some(([key]) => key === op.field) ||
     typeof op.value !== 'string' ||
     !op.value.trim() ||
     op.value.length > 450

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Folder, Phone, ClipboardList } from 'lucide-react';
-import { fields, stages } from './case-fields.mjs';
+import { defaultTemplate, recordRows, templateRows } from './case-fields.mjs';
+import {TemplateEditor} from './TemplateEditor.jsx';
 import {VisitActions} from './VisitActions.jsx';
 import { AIIntake } from './AIIntake.jsx';
 import { paths, caption } from './call-samples.mjs';
@@ -19,16 +20,67 @@ const newCall = (phone) => ({
 });
 const errorText = (err) => err?.message || 'Could not process this call.';
 
-function CaseFolder({ folder, inbox, working, save, onDelete }) {
+function CaseFolder({ folder, inbox, working, save, onDelete, template }) {
   const [editing, setEditing] = useState(null);
   const [value, setValue] = useState('');
   const lastCallerId = folder.calls.filter(call => call.source === 'twilio' && call.phone).at(-1)?.phone;
   const facts = {callbackNumber:lastCallerId, ...folder.facts};
-  const stage =
-    folder.stage || (facts.visit ? stages[1][0] : stages[0][0]);
-  const missing = stages
-    .filter(([title]) => title === stage)
-    .flatMap(([, rows]) => rows.filter(([key]) => !facts[key]));
+  const rows = templateRows(template);
+  const fields = recordRows(template);
+  const visible = new Set(rows.map(([id]) => id));
+  const previous = fields.filter(([id]) => !visible.has(id) && facts[id]);
+  const [showVisit, setShowVisit] = useState(false);
+  function renderField([key, label]) {
+    return (
+      <div key={key}>
+        <dt>
+          <button
+            className="field-edit"
+            title={'Update ' + label}
+            disabled={working}
+            onClick={() => {
+              setEditing(key);
+              setValue(facts[key] || '');
+            }}
+          >
+            {label} <span aria-hidden="true">✎</span>
+          </button>
+        </dt>
+        <dd className={facts[key] ? 'known' : 'pending'}>
+          {facts[key] || 'To confirm'}
+          {editing === key && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                save(key, value, () => setEditing(null));
+              }}
+            >
+              <input
+                autoFocus
+                aria-label={'Confirmed ' + label}
+                value={value}
+                maxLength={450}
+                onChange={(e) => setValue(e.target.value)}
+              />
+              <button
+                className="text-btn"
+                disabled={working || !value.trim()}
+              >
+                Save detail
+              </button>{' '}
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => setEditing(null)}
+              >
+                Cancel
+              </button>
+            </form>
+          )}
+        </dd>
+      </div>
+    );
+  }
   return (
     <section className="folder-sheet">
       <header>
@@ -46,71 +98,15 @@ function CaseFolder({ folder, inbox, working, save, onDelete }) {
       <button className="share" disabled={working} onClick={onDelete}>
         Delete case
       </button>
-      {missing.length > 0 && (
-        <div className="next-question">
-          <b>Ask next</b> {missing[0][2]}
-        </div>
-      )}
-      <VisitActions key={JSON.stringify([folder.id, facts.address, facts.area, facts.visit])} folder={folder} />
-      <div className="stage-grid">
-        {stages.map(([title, rows]) => (
-          <section key={title}>
-            <h3>{title}</h3>
-            <dl>
-              {rows.map(([key, label, question]) => (
-                <div key={key}>
-                  <dt>
-                    <button
-                      className="field-edit"
-                      title={'Update ' + label}
-                      disabled={working}
-                      onClick={() => {
-                        setEditing(key);
-                        setValue(facts[key] || '');
-                      }}
-                    >
-                      {label} <span aria-hidden="true">✎</span>
-                    </button>
-                  </dt>
-                  <dd className={facts[key] ? 'known' : 'pending'}>
-                    {facts[key] || 'To confirm'}
-                    {!facts[key] && <small>{question}</small>}
-                    {editing === key && (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          save(key, value, () => setEditing(null));
-                        }}
-                      >
-                        <input
-                          autoFocus
-                          aria-label={'Confirmed ' + label}
-                          value={value}
-                          maxLength={450}
-                          onChange={(e) => setValue(e.target.value)}
-                        />
-                        <button
-                          className="text-btn"
-                          disabled={working || !value.trim()}
-                        >
-                          Save detail
-                        </button>{' '}
-                        <button
-                          type="button"
-                          className="text-btn"
-                          onClick={() => setEditing(null)}
-                        >
-                          Cancel
-                        </button>
-                      </form>
-                    )}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        ))}
-      </div>
+      <dl className="work-order-fields">
+        {rows.map(renderField)}
+      </dl>
+      {!!previous.length && <details><summary>Additional recorded details ({previous.length})</summary>
+        <dl className="work-order-fields">{previous.map(renderField)}</dl>
+      </details>}
+      <details onToggle={e => setShowVisit(e.currentTarget.open)}><summary>Site visit and map</summary>
+        {showVisit && <VisitActions key={JSON.stringify([folder.id,facts.address,facts.area,facts.visit])} folder={folder}/>}
+      </details>
       {fields.some(([id]) => !facts[id] && folder.calls.some(c => c.followUp?.includes(id))) && (
         <div className="next-question"><b>Follow up</b>{fields.filter(([id]) =>
           !facts[id] && folder.calls.some(c => c.followUp?.includes(id))).map(([, label]) => label).join(', ')}</div>
@@ -138,9 +134,7 @@ function CaseFolder({ folder, inbox, working, save, onDelete }) {
                   {Object.entries(call.facts || {}).map(([key, value]) => (
                     <p key={key}>
                       {
-                        stages
-                          .flatMap(([, rows]) => rows)
-                          .find(([id]) => id === key)?.[1]
+                        fields.find(([id]) => id === key)?.[1] || key
                       }{' '}
                       · {value}
                     </p>
@@ -156,6 +150,8 @@ function CaseFolder({ folder, inbox, working, save, onDelete }) {
 }
 
 export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setActive }) {
+  const template = data.workOrderTemplate || defaultTemplate;
+  const fields = templateRows(template);
   const [mode, setMode] = useState('human');
   const [scenario, setScenario] = useState('busy'),
     [source, setSource] = useState('audio');
@@ -278,8 +274,8 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
             },
             transcribe: (blob) => transcribeSegment(blob, signal),
             extract: async (history) => {
-              model ??= await caseModel();
-              return extractCase(history, model);
+              model ??= await caseModel(fields);
+              return extractCase(history, model, fields);
             },
             heard: setTranscript,
             draft: setFacts,
@@ -305,7 +301,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
       }
       if (!text) throw Error('Enter the words heard on this call.');
       setStatus('Extracting case fields on this device…');
-      const result = await extractCase(text);
+      const result = await extractCase(text, undefined, fields);
       signal.throwIfAborted();
       setFacts(result);
       setCall(call || newCall(phone));
@@ -545,27 +541,19 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
         <section className="intake-card">
           <h2>Review extracted fields</h2>
           <div className="edit-grid">
-            {stages.map(([stage, rows]) => (
-              <details key={stage} open={stage === 'Intake' || undefined}>
-                <summary>
-                  {stage} · {rows.filter(([id]) => facts[id]).length}/
-                  {rows.length}
-                </summary>
-                {rows.map(([key, label]) => (
-                  <label key={key}>
-                    {label}
-                    <input
-                      value={facts[key] || ''}
-                      maxLength={450}
-                      disabled={working}
-                      placeholder="To confirm"
-                      onChange={(e) =>
-                        setFacts({ ...facts, [key]: e.target.value })
-                      }
-                    />
-                  </label>
-                ))}
-              </details>
+            {fields.map(([key, label]) => (
+              <label key={key}>
+                {label}
+                <input
+                  value={facts[key] || ''}
+                  maxLength={450}
+                  disabled={working}
+                  placeholder="To confirm"
+                  onChange={(e) =>
+                    setFacts({ ...facts, [key]: e.target.value })
+                  }
+                />
+              </label>
             ))}
           </div>
           {(!facts.name?.trim() || !facts.area?.trim()) && (
@@ -610,6 +598,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
         <h2>Case folders</h2>
         <span>{folders.length} saved</span>
       </div>
+      <TemplateEditor template={template} workspaceKey={workspaceKey} onSaved={onSaved}/>
       {!!folders.length && (
         <label>
           Open case
@@ -629,6 +618,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
         <CaseFolder
           key={currentFolder.id}
           folder={currentFolder}
+          template={template}
           inbox={inbox}
           onDelete={deleteCase}
           save={confirmItem}
