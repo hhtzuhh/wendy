@@ -1,8 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
+import widgetStyles from './widget-frame.css' with {type:'text'};
 
 // This function runs inside an opaque-origin iframe. Only its worker evaluates generated code.
 function runFrame() {
   const root = document.querySelector('main');
+  new ResizeObserver(() => {
+    parent.postMessage({type:'widget-height', height:Math.ceil(root.getBoundingClientRect().height)}, '*');
+  }).observe(root);
   const tags = new Set(
     'h2 h3 p small strong em ul ol li div span table thead tbody tr th td label input button'.split(
       ' ',
@@ -38,8 +42,58 @@ function runFrame() {
     if (el.localName === 'input')
       el.type = ['number', 'date'].includes(node.type) ? node.type : 'text';
     if (el.localName === 'button' || el.localName === 'input') el.disabled = node.disabled;
+    for (const property of ['display','grid-template-columns','gap','flex-direction','flex-wrap','align-items','justify-content']) {
+      const value = node.style?.getPropertyValue(property);
+      if (value) el.style.setProperty(property, value);
+    }
+    if (/^[2-6]$/.test(node.getAttribute('data-columns'))) {
+      el.dataset.columns = node.getAttribute('data-columns');
+      el.style.display = 'grid';
+      el.style.gridTemplateColumns = 'repeat(' + el.dataset.columns + ', minmax(0, 1fr))';
+    }
     for (const child of node.childNodes) el.append(clean(child));
     return el;
+  }
+  function styleButtonMatrices() {
+    // Older widgets may express a board as a table or a flat group of cell buttons.
+    const isCell = el => el.localName === 'button' && el.textContent.trim().length <= 2;
+    for (const parent of [root, ...root.querySelectorAll('div')]) {
+      if (parent.dataset.columns || parent.style.display || (parent !== root && Array.from(parent.children).every(isCell))) continue;
+      let run = [];
+      for (const child of [...parent.childNodes, null]) {
+        if (child?.nodeType === 3 && !child.textContent.trim()) continue;
+        if (child?.nodeType === 1 && isCell(child)) {
+          run.push(child);
+          continue;
+        }
+        if (run.length >= 4 && run.length <= 36 && Number.isInteger(Math.sqrt(run.length))) {
+          const board = document.createElement('div');
+          run[0].before(board);
+          board.append(...run);
+        }
+        run = [];
+      }
+    }
+    for (const group of root.querySelectorAll('div,table')) {
+      const table = group.localName === 'table';
+      const rows = table ? Array.from(group.rows) : [];
+      const cells = table ? rows.flatMap(row => Array.from(row.cells)) : Array.from(group.children);
+      const buttons = table ? cells.map(cell => cell.childElementCount === 1 && cell.firstElementChild) : cells;
+      const side = Math.sqrt(buttons.length);
+      if (!Number.isInteger(side) || side < 2 || side > 6 || !buttons.every(button => button && isCell(button))) continue;
+      if (table && (rows.length !== side || rows.some(row => row.cells.length !== side))) continue;
+      if (!table && !group.dataset.columns && group.style.display && !group.style.display.includes('grid')) continue;
+      if (group.dataset.columns && Number(group.dataset.columns) !== side) continue;
+      group.classList.add('button-matrix');
+      group.style.setProperty('--columns', side);
+      if (!table && !group.style.gridTemplateColumns)
+        group.style.gridTemplateColumns = 'repeat(' + side + ', minmax(0, 1fr))';
+      buttons.forEach((button,index) => {
+        if (!button.getAttribute('aria-label')) button.setAttribute('aria-label',
+          'Row ' + (Math.floor(index / side) + 1) + ', column ' + (index % side + 1) +
+          (button.textContent.trim() ? ': ' + button.textContent.trim() : ''));
+      });
+    }
   }
   function resultText(summary) {
     if (typeof summary === 'string' && summary.trim()) return summary.trim().slice(0, 4000);
@@ -86,6 +140,7 @@ function runFrame() {
         const template = document.createElement('template');
         template.innerHTML = data.html;
         root.replaceChildren(...Array.from(template.content.childNodes, clean));
+        styleButtonMatrices();
         if (!root.textContent.trim() && !root.querySelector('input,button'))
           throw Error();
         state = data.state || {};
@@ -136,7 +191,7 @@ function documentForTool() {
   return (
     '<!doctype html><html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' +
     policy +
-    '"><style> *{box-sizing:border-box}body{margin:0;color:#222e29;font:15px/1.55 system-ui}main{padding:4px}h2,h3{font-weight:600;line-height:1.2}small{color:#526058}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:8px;border-bottom:1px solid #ddd}button,input{font:inherit;padding:6px 10px;border:1px solid #c8cfc5;border-radius:5px}button{background:#eff3ea;color:#263e31;cursor:pointer;margin:3px}button:hover{background:#d6e4d5}</style><main></main><script nonce="' +
+    '"><style>' + widgetStyles + '</style><main></main><script nonce="' +
     nonce +
     '">(' +
     runFrame.toString() +
@@ -148,6 +203,7 @@ export function ToolFrame({ tool, context, onSelect, onStatus, initialState, onS
   const frame = useRef(null);
   const [srcDoc] = useState(documentForTool);
   const [loaded, setLoaded] = useState(false);
+  const [height, setHeight] = useState(null);
   const handlers = useRef();
   handlers.current = {onState, onStatus, onSelect, onPreview};
   const startingState = useRef(initialState);
@@ -160,6 +216,8 @@ export function ToolFrame({ tool, context, onSelect, onStatus, initialState, onS
       )
         return;
       if (event.data?.type === 'rendered') handlers.current.onStatus(event.data.error, event.data.initial);
+      if (event.data?.type === 'widget-height' && Number.isFinite(event.data.height) && event.data.height > 0)
+        setHeight(Math.min(720, event.data.height));
       if (event.data?.type === 'widget-state') handlers.current.onState?.(event.data.state, event.data.summary);
       if (event.data?.type === 'widget-preview') handlers.current.onPreview?.(event.data.summary);
       if (
@@ -180,6 +238,7 @@ export function ToolFrame({ tool, context, onSelect, onStatus, initialState, onS
       ref={frame}
       title={tool.title}
       sandbox="allow-scripts"
+      style={height ? {height} : undefined}
       srcDoc={srcDoc}
       onLoad={() => setLoaded(true)}
     />
