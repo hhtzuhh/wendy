@@ -49,6 +49,7 @@ export function ToolLibrary({tools, workspaceKey, onSaved, onLaunch, seed, templ
   const [status,setStatus] = useState(null);
   const [busy,setBusy] = useState('');
   const [error,setError] = useState('');
+  const repairAttempt = useRef(null);
   function preview(tool, placement) {
     setStatus(null); setError('');
     setDraft({...tool, placement, id:crypto.randomUUID()});
@@ -57,8 +58,19 @@ export function ToolLibrary({tools, workspaceKey, onSaved, onLaunch, seed, templ
     e.preventDefault();
     if (!prompt.trim()) return;
     setBusy('generate'); setDraft(null); setError('');
-    try {preview(await buildTool(prompt.trim(),scope,template),scope);}
+    try {preview({...await buildTool(prompt.trim(),scope,template), request:prompt.trim()},scope);}
     catch (err) {setError(err.message);}
+    finally {setBusy('');}
+  }
+  async function previewStatus(message, initial) {
+    setStatus(message);
+    if (!initial || !message || !draft.request || repairAttempt.current === draft.id) return;
+    repairAttempt.current = draft.id;
+    setBusy('repair');
+    try {
+      const tool = await buildTool(draft.request, draft.placement, template, {code:draft.code, error:message});
+      preview(tool,draft.placement);
+    } catch (err) {setError(err.message);}
     finally {setBusy('');}
   }
   async function install() {
@@ -101,8 +113,8 @@ export function ToolLibrary({tools, workspaceKey, onSaved, onLaunch, seed, templ
     {error && <p role="alert" className="alert">{error}</p>}
     {draft && <article className="tool-screen">
       <small>Preview with sample data</small><h2>{draft.title}</h2>
-      <ToolFrame key={draft.id} tool={draft} context={scope === 'case' ? previewCase : exampleWorkspace} onStatus={setStatus}/>
-      {status && <p role="alert">{status}</p>}
+      <ToolFrame key={draft.id} tool={draft} context={scope === 'case' ? previewCase : exampleWorkspace} onStatus={previewStatus}/>
+      {busy === 'repair' ? <p role="status">Gemini is repairing the preview…</p> : status && <p role="alert">{status}</p>}
       <button className="solid" disabled={status !== '' || !!busy} onClick={install}>{busy === 'install' ? 'Adding…' : 'Add to Dock'}</button>
     </article>}
     <div className="section-head"><h2>Installed tools</h2><span>{tools.length} installed</span></div>

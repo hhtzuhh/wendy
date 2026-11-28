@@ -13,8 +13,8 @@ function runFrame() {
     state = {},
     worker,
     timeout;
-  function report(error) {
-    parent.postMessage({ type: 'rendered', error }, '*');
+  function report(error, action) {
+    parent.postMessage({ type: 'rendered', error, initial: !action }, '*');
   }
   function stop() {
     clearTimeout(timeout);
@@ -37,6 +37,7 @@ function runFrame() {
     }
     if (el.localName === 'input')
       el.type = ['number', 'date'].includes(node.type) ? node.type : 'text';
+    if (el.localName === 'button' || el.localName === 'input') el.disabled = node.disabled;
     for (const child of node.childNodes) el.append(clean(child));
     return el;
   }
@@ -53,7 +54,14 @@ function runFrame() {
     stop();
     const script =
       tool.code +
-      '\n;self.onmessage = ({data}) => self.postMessage(render(data.context,data.state,data.action,data.fields));';
+      `\n;self.onmessage = ({data}) => {
+        try {
+          const output = render(data.context, data.state, data.action, data.fields);
+          self.postMessage({output});
+        } catch (error) {
+          self.postMessage({error: String(error).slice(0, 500)});
+        }
+      };`;
     const url = URL.createObjectURL(
       new Blob([script], { type: 'text/javascript' }),
     );
@@ -62,14 +70,16 @@ function runFrame() {
     function fail(message) {
       stop();
       root.textContent = message;
-      report(message);
+      report(message, action);
     }
-    worker.onerror = () =>
-      fail(
-        'The generated code could not run. Build the tool again with a clearer request.',
-      );
-    worker.onmessage = ({ data }) => {
+    worker.onerror = event => {
+      const line = event.lineno ? ' (line ' + event.lineno + ')' : '';
+      fail('Widget error' + line + ': ' + (event.message || 'The worker could not start.').slice(0, 500));
+    };
+    worker.onmessage = ({ data: message }) => {
       stop();
+      if (message?.error) return fail('Widget error: ' + message.error);
+      const data = message?.output;
       try {
         if (typeof data?.html !== 'string' || data.html.length > 100000)
           throw Error();
@@ -84,7 +94,7 @@ function runFrame() {
         }
         if (tool.placement === 'case' && !action)
           parent.postMessage({type:'widget-preview', summary:resultText(data.summary)}, '*');
-        report('');
+        report('', action);
       } catch {
         fail('The tool returned an empty or invalid screen.');
       }
@@ -149,7 +159,7 @@ export function ToolFrame({ tool, context, onSelect, onStatus, initialState, onS
         event.origin !== 'null'
       )
         return;
-      if (event.data?.type === 'rendered') handlers.current.onStatus(event.data.error);
+      if (event.data?.type === 'rendered') handlers.current.onStatus(event.data.error, event.data.initial);
       if (event.data?.type === 'widget-state') handlers.current.onState?.(event.data.state, event.data.summary);
       if (event.data?.type === 'widget-preview') handlers.current.onPreview?.(event.data.summary);
       if (

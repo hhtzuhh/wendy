@@ -111,14 +111,16 @@ export function suggestTemplateField(instruction, template) {
   ].join('\n'));
 }
 
-export async function buildTool(request, placement = 'workspace', template) {
+export async function buildTool(request, placement = 'workspace', template, repair) {
   const tool = await cloudJson(toolSchema,
     [
       'Write a new interactive administrative tool as executable JavaScript. Return an English title under 80 characters and code defining a synchronous function render(context, state, action, fields). No markdown fences, imports, DOM or network. The function returns {html: string, state: object}. Build actual behavior requested by the user. Use English UI.',
+      'On the first call state is {}, action is an empty string, and fields is {}. Initialize all missing state before reading it. Each click starts a fresh worker with the returned state and the clicked button’s data-action string. Keep all state across clicks in the returned object.',
       placement === 'case' ? caseWidgetInstructions(template) : 'context = {title, notes:[{id,title,text}], job:null | {budget:number,labor:number,deadline:ISO date,quotes:[{id,name,parts:number,installDate:ISO date}]}, selection:null | quote ID, cases:[{id,name,area,facts,callerNumbers,callerIds}]}. Caller numbers are masked display labels. Use callerIds for identity. Prices are USD. Read current data dynamically. Handle empty input. Escape data when interpolating HTML.',
       'Available markup: h2,h3,p,small,strong,em,ul,ol,li,div,span,table,thead,tbody,tr,th,td,label,input,button. To handle a button click use data-action="name", input name="field", read fields.field on the next invocation. Initial action is empty. Workspace-level tools only: for picking a real quote use button data-select="quote ID"; host saves selection. Never invent customer approval. State is a plain JSON object. Keep output compact.',
       'Only the following owner request is provided to the cloud. Workspace records will be supplied on the device when your tool runs.',
       request,
+      ...(repair ? ['Repair the draft below using its preview error. Keep the requested behavior. Return the complete corrected tool.', JSON.stringify(repair)] : []),
     ].join('\n'),
   );
   if (
