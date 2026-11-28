@@ -40,6 +40,15 @@ function runFrame() {
     for (const child of node.childNodes) el.append(clean(child));
     return el;
   }
+  function resultText(summary) {
+    if (typeof summary === 'string' && summary.trim()) return summary.trim().slice(0, 4000);
+    const copy = root.cloneNode(true);
+    for (const input of copy.querySelectorAll('input')) input.replaceWith(' ' + input.value);
+    for (const button of copy.querySelectorAll('button')) button.remove();
+    for (const cell of copy.querySelectorAll('th,td')) cell.append('  ');
+    for (const block of copy.querySelectorAll('h2,h3,div,p,li,tr,label')) block.append('\n');
+    return copy.textContent.trim().slice(0, 4000);
+  }
   function render(action = '', fields = {}) {
     stop();
     const script =
@@ -71,8 +80,10 @@ function runFrame() {
           throw Error();
         state = data.state || {};
         if (action && tool.placement === 'case') {
-          parent.postMessage({type:'widget-state', state}, '*');
+          parent.postMessage({type:'widget-state', state, summary:resultText(data.summary)}, '*');
         }
+        if (tool.placement === 'case' && !action)
+          parent.postMessage({type:'widget-preview', summary:resultText(data.summary)}, '*');
         report('');
       } catch {
         fail('The tool returned an empty or invalid screen.');
@@ -123,12 +134,12 @@ function documentForTool() {
   );
 }
 
-export function ToolFrame({ tool, context, onSelect, onStatus, initialState, onState }) {
+export function ToolFrame({ tool, context, onSelect, onStatus, initialState, onState, onPreview }) {
   const frame = useRef(null);
   const [srcDoc] = useState(documentForTool);
   const [loaded, setLoaded] = useState(false);
   const handlers = useRef();
-  handlers.current = {onState, onStatus, onSelect};
+  handlers.current = {onState, onStatus, onSelect, onPreview};
   const startingState = useRef(initialState);
   useEffect(() => {
     if (!loaded) return;
@@ -139,7 +150,8 @@ export function ToolFrame({ tool, context, onSelect, onStatus, initialState, onS
       )
         return;
       if (event.data?.type === 'rendered') handlers.current.onStatus(event.data.error);
-      if (event.data?.type === 'widget-state') handlers.current.onState?.(event.data.state);
+      if (event.data?.type === 'widget-state') handlers.current.onState?.(event.data.state, event.data.summary);
+      if (event.data?.type === 'widget-preview') handlers.current.onPreview?.(event.data.summary);
       if (
         event.data?.type === 'select' &&
         context.job?.quotes.some((q) => q.id === event.data.id)

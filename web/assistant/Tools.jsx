@@ -18,7 +18,7 @@ function InstalledWidget({widget, folder, template, workspaceKey, onSaved}) {
     setBusy(true);
     try {
       const updated = await request(workspaceKey, {type:'save-widget-state', caseId:folder.id,
-        widgetId:widget.id, revision:baseRevision.current, state:pending});
+        widgetId:widget.id, revision:baseRevision.current, ...pending});
       onSaved(updated);
       setPending(null);
     } catch (err) { setMessage(err.message); }
@@ -27,7 +27,7 @@ function InstalledWidget({widget, folder, template, workspaceKey, onSaved}) {
   return <article className="case-widget">
     <div inert={busy ? true : undefined}>
       <ToolFrame tool={widget} context={context} initialState={record?.state}
-        onStatus={setFrameError} onState={state => {setPending(state); setMessage('');}} />
+        onStatus={setFrameError} onState={(state,summary) => {setPending({state,summary}); setMessage('');}} />
     </div>
     <div className="case-actions">
       <button className="share" disabled={!pending || busy || !!frameError} onClick={save}>

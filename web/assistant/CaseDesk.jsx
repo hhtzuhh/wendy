@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Folder, Phone, ClipboardList } from 'lucide-react';
 import { defaultTemplate, recordRows, templateRows } from './case-fields.mjs';
+import {ToolFrame} from './ToolFrame.jsx';
+import {caseWidgetContext} from './case-widget.mjs';
 import {TemplateEditor} from './TemplateEditor.jsx';
 import {VisitActions} from './VisitActions.jsx';
 import { AIIntake } from './AIIntake.jsx';
@@ -20,13 +22,25 @@ const newCall = (phone) => ({
 });
 const errorText = (err) => err?.message || 'Could not process this call.';
 
-function CaseFolder({ folder, inbox, working, save, onDelete, template }) {
+function LegacyWidgetResult({widget, folder, template, record}) {
+  const [summary, setSummary] = useState(null);
+  const [error, setError] = useState('');
+  const context = React.useMemo(() => caseWidgetContext(folder, template), [folder, template]);
+  return <>
+    <div hidden><ToolFrame tool={widget} context={context} initialState={record.state}
+      onPreview={setSummary} onStatus={setError}/></div>
+    {error || summary === '' ? 'Open the widget to review the saved values.' : summary ?? 'Loading saved result…'}
+  </>;
+}
+
+function CaseFolder({ folder, inbox, working, save, onDelete, template, widgets }) {
   const [editing, setEditing] = useState(null);
   const [value, setValue] = useState('');
   const lastCallerId = folder.calls.filter(call => call.source === 'twilio' && call.phone).at(-1)?.phone;
   const facts = {callbackNumber:lastCallerId, ...folder.facts};
   const rows = templateRows(template);
   const fields = recordRows(template);
+  const savedWidgets = widgets.filter(widget => folder.widgetResults?.[widget.id]);
   const visible = new Set(rows.map(([id]) => id));
   const previous = fields.filter(([id]) => !visible.has(id) && facts[id]);
   const [showVisit, setShowVisit] = useState(false);
@@ -101,6 +115,15 @@ function CaseFolder({ folder, inbox, working, save, onDelete, template }) {
       <dl className="work-order-fields">
         {rows.map(renderField)}
       </dl>
+      {!!savedWidgets.length && <section>
+        <h3>Saved widget results</h3>
+        <dl className="work-order-fields widget-results">{savedWidgets.map(widget => {
+          const record = folder.widgetResults[widget.id];
+          return <div key={widget.id}><dt>{widget.title}</dt><dd>{record.summary ||
+            <LegacyWidgetResult key={folder.id + ':' + record.revision} widget={widget}
+              folder={folder} template={template} record={record}/>}</dd></div>;
+        })}</dl>
+      </section>}
       {!!previous.length && <details><summary>Additional recorded details ({previous.length})</summary>
         <dl className="work-order-fields">{previous.map(renderField)}</dl>
       </details>}
@@ -619,6 +642,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
           key={currentFolder.id}
           folder={currentFolder}
           template={template}
+          widgets={data.caseWidgets || []}
           inbox={inbox}
           onDelete={deleteCase}
           save={confirmItem}

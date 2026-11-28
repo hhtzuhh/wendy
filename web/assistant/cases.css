@@ -164,3 +164,5 @@
 .template-editor p:empty {display:none;}
 .work-order-fields {margin-top:14px;}
 .work-order-fields > div {display:grid; grid-template-columns:minmax(100px, 32%) 1fr; gap:12px;}
+
+.widget-results dd { white-space: pre-line; overflow-wrap: anywhere; }

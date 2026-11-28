@@ -110,15 +110,16 @@ test('installed widgets share code and keep independent, revision-checked case r
   assert.equal(workspace.caseWidgets.length,1);
   const [a,b] = workspace.cases;
   assert.equal(caseWidgetContext(a).followUp.length,2);
-  const save = {type:'save-widget-state',caseId:a.id,widgetId:widget.id,state:{hours:3},revision:0};
+  const save = {type:'save-widget-state',caseId:a.id,widgetId:widget.id,state:{hours:3},summary:'12 person-hours',revision:0};
   assert.equal((await request(save)).status,200);
   assert.equal((await request(save)).status,200);
+  assert.equal((await request({...save,summary:'Other result'})).status,400);
   assert.equal((await request({...save,state:{hours:8}})).status,400);
   assert.equal((await request({...save,widgetId:randomUUID()})).status,400);
-  assert.equal((await request({...save,caseId:b.id,state:{hours:7}})).status,200);
+  assert.equal((await request({...save,caseId:b.id,state:{hours:7},summary:undefined})).status,200);
   const final = await (await request()).json();
   assert.deepEqual(final.cases.map(c => c.widgetResults[widget.id]),[
-    {state:{hours:3},revision:1},{state:{hours:7},revision:1}]);
+    {state:{hours:3},revision:1,summary:'12 person-hours'},{state:{hours:7},revision:1}]);
 });
 
 test('caller identity survives filing and legacy reads without exposing the original number', async t => {

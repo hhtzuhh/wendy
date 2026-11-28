@@ -89,13 +89,17 @@ function update(current, op) {
         throw Error('Choose a filed case and an installed widget.');
       if (!op.state || typeof op.state !== 'object' || Array.isArray(op.state) ||
           JSON.stringify(op.state).length > 16000) throw Error('Widget results must fit in a 16 KB JSON object.');
+      if (op.summary !== undefined && (typeof op.summary !== 'string' || op.summary.length > 4000))
+        throw Error('The widget summary must fit in 4,000 characters.');
       const records = folder.widgetResults ??= {};
       const previous = records[op.widgetId];
       if ((previous?.revision || 0) !== op.revision) {
-        if (previous && JSON.stringify(previous.state) === JSON.stringify(op.state)) break;
+        if (previous && JSON.stringify(previous.state) === JSON.stringify(op.state) &&
+            (op.summary === undefined || previous.summary === op.summary)) break;
         throw Error('This result changed in another window. Reopen the case to use its saved result.');
       }
-      records[op.widgetId] = {revision: op.revision + 1, state: op.state};
+      records[op.widgetId] = {revision: op.revision + 1, state: op.state,
+        ...(op.summary !== undefined && {summary:op.summary})};
       break;
     }
     case 'publish':
