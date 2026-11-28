@@ -36,7 +36,7 @@ export const hoursExample = {
 
 export function caseWidgetInstructions() {
   return [
-    'Placement: the open case detail page. context describes only the open case. Access context.facts by field ID. Missing keys are normal. context.followUp lists unresolved follow-up items explicitly recorded for this case; do not list every missing field.',
+    'Placement: the workspace tool dock with a selected case. context describes only the open case. Access context.facts by field ID. Missing keys are normal. context.followUp lists unresolved follow-up items explicitly recorded for this case; do not list every missing field.',
     'Case field dictionary: ' + JSON.stringify(Object.fromEntries(fields.map(([id,label]) => [id,label]))),
     'Fictional preview context: ' + JSON.stringify(previewCase),
     'Return all persistent results and user choices in state, a plain JSON object per case and widget. Use named text, date or number inputs and buttons with data-action for every change. For checklists use toggle buttons. The host supplies Save to case. Read saved state on the initial render. Do not use data-select.',

@@ -14,8 +14,6 @@ import {
   ChevronRight,
   CirclePlus,
   ClipboardList,
-  Cloud,
-  Columns3,
   FileText,
   Folder,
   Layers2,
@@ -23,7 +21,6 @@ import {
   Menu,
   MessageSquare,
   NotebookPen,
-  Phone,
   Plus,
   Save,
   Shapes,
@@ -31,11 +28,10 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react';
-import { ask, buildTool } from './ai.mjs';
+import { ask } from './ai.mjs';
 import {PhoneIntake} from './PhoneIntake.jsx';
 import { CaseDesk } from './CaseDesk.jsx';
-import { ToolFrame } from './ToolFrame.jsx';
-import { contextOf } from './sample.mjs';
+import {ToolDock, ToolLibrary} from './Tools.jsx';
 import {
   openWorkspace,
   newKey,
@@ -57,12 +53,6 @@ const modes = {
     icon: NotebookPen,
     hint: 'Capture a call note or a decision…',
     submit: 'Save note',
-  },
-  build: {
-    label: 'Build a tool',
-    icon: SquareTerminal,
-    hint: 'Describe the tool you want to add…',
-    submit: 'Generate preview',
   },
 };
 const compare =
@@ -92,22 +82,17 @@ function App() {
   const [session, setSession] = useState(null),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
+  const initialRoute = new URLSearchParams(location.hash.slice(1)).get('view');
   const [view, setView] = useState(() =>
-      ['phone','intake'].includes(new URLSearchParams(location.hash.slice(1)).get('view'))
-        ? 'cases'
-        : new URLSearchParams(location.hash.slice(1)).get('view') === 'folders' ? 'folders' : 'desk',
-    ),
-    [mode, setMode] = useState('ask'),
-    [text, setText] = useState('');
-  const [phoneView, setPhoneView] = useState(() => new URLSearchParams(location.hash.slice(1)).get('view') === 'phone');
-  const [phoneOpened, setPhoneOpened] = useState(phoneView);
-  const [filedCase, setFiledCase] = useState(null);
-  function openPhone() { setPhoneOpened(true); setPhoneView(true); go('cases'); }
-  const [messages, setMessages] = useState([]),
-    [busy, setBusy] = useState('');
-  const [draft, setDraft] = useState(null),
-    [toolId, setToolId] = useState(''),
-    [frameStatus, setFrameStatus] = useState(null);
+    ['phone','intake','folders','cases'].includes(initialRoute) ? 'cases' :
+    ['notes','tools'].includes(initialRoute) ? initialRoute : 'desk');
+  const [caseTab,setCaseTab] = useState(initialRoute === 'phone' ? 'phone' : initialRoute === 'intake' ? 'intake' : 'folders');
+  const [phoneOpened,setPhoneOpened] = useState(initialRoute === 'phone');
+  const [activeCase,setActiveCase] = useState('');
+  const [openTool,setOpenTool] = useState('');
+  const [builder,setBuilder] = useState({seed:'',serial:0});
+  const [mode, setMode] = useState('ask'), [text, setText] = useState('');
+  const [messages, setMessages] = useState([]), [busy, setBusy] = useState('');
   const [mobileNav, setMobileNav] = useState(false),
     [newName, setNewName] = useState(''),
     [creating, setCreating] = useState(false);
@@ -116,7 +101,27 @@ function App() {
     version = useRef(0);
   const data = session?.data,
     key = session?.key;
-  const context = useMemo(() => (data ? contextOf(data) : null), [data]);
+  const tools = useMemo(() => [...(data?.tools || []), ...(data?.caseWidgets || [])], [data]);
+  const folder = data?.cases?.find(c => c.id === activeCase) || data?.cases?.at(-1);
+  function saved(updated) {
+    version.current++;
+    setSession(prev => prev?.key === key ? {key,data:updated} : prev);
+  }
+  function openLibrary(seed) {
+    if (seed) setBuilder(prev => ({seed,serial:prev.serial+1}));
+    setOpenTool('');
+    go('tools');
+  }
+  function chooseCaseTab(tab) {
+    setCaseTab(tab);
+    if (tab === 'phone') setPhoneOpened(true);
+    route(tab);
+  }
+  function route(target) {
+    const hash = new URLSearchParams(location.hash.slice(1));
+    hash.set('view',target);
+    history.replaceState(null,'','#'+hash);
+  }
   useEffect(() => {
     openWorkspace()
       .then(setSession)
@@ -167,7 +172,9 @@ function App() {
     }
   }
   function go(v) {
+    if (v === 'tools') setOpenTool('');
     setView(v);
+    route(v === 'cases' ? caseTab : v);
     setMobileNav(false);
     setError('');
     setNotice('');
@@ -194,12 +201,6 @@ function App() {
         });
         setSession({ key, data: updated });
         setNotice('Note saved to the workspace.');
-      } else {
-        const tool = await buildTool(prompt);
-        setDraft(tool);
-        setFrameStatus(null);
-        setToolId('');
-        setView('tool');
       }
       setText('');
     });
@@ -212,19 +213,10 @@ function App() {
       }),
     [key],
   );
-  const activeTool = toolId ? data?.tools.find((t) => t.id === toolId) : draft;
   const share = () =>
     task('Copy link', async () => {
       await navigator.clipboard.writeText(location.href);
       setNotice('Workspace edit link copied.');
-    });
-  const publish = () =>
-    task('Save tool', async () => {
-      const updated = await request(key, { type: 'publish', tool: draft });
-      setSession({ key, data: updated });
-      setToolId(updated.tools.at(-1).id);
-      setDraft(null);
-      setNotice('Tool added to this workspace.');
     });
   const create = (e) => {
     e.preventDefault();
@@ -236,9 +228,10 @@ function App() {
       setCreating(false);
       setNewName('');
       setMessages([]);
-      setDraft(null);
+      setOpenTool('');
+      setActiveCase('');
+      setBuilder({seed:'',serial:0});
       setText('');
-      setToolId('');
       go('desk');
     });
   };
@@ -280,12 +273,9 @@ function App() {
         </div>
         <div className="nav-label">Workspace</div>
         {nav('Assistant', 'desk', Sparkles)}
-        {nav('Call intake', 'cases', ClipboardList, data?.cases?.length)}
-        {nav('Case folders', 'folders', Folder)}
+        {nav('Cases', 'cases', ClipboardList, data?.cases?.length)}
         {nav('Source notes', 'notes', BookOpen, data?.notes.length)}
-        {nav('My tools', 'tools', Shapes, data?.tools.length)}
-        <div className="nav-label second">Channels</div>
-        <button className="nav" onClick={openPhone}><Phone size={16}/> Call desk</button>
+        {nav('My tools', 'tools', Shapes, tools.length)}
         <div className="sidebar-bottom">
           {recentWorkspaces().length > 1 && (
             <label className="switcher">
@@ -321,7 +311,7 @@ function App() {
           </button>
         </div>
       </aside>
-      <main>
+      <main className="workspace-main">
         <header className="topbar">
           <button
             className="menu"
@@ -367,7 +357,7 @@ function App() {
                   ? 'Assistant desk'
                   : view === 'notes'
                     ? 'Workspace memory'
-                    : ['cases','folders'].includes(view)
+                    : view === 'cases'
                       ? 'Field service'
                       : 'Tool library'}
               </div>
@@ -378,9 +368,7 @@ function App() {
                     ? 'Source notes.'
                     : view === 'tools'
                       ? 'My tools.'
-                      : view === 'folders' ? 'Case folders.' : view === 'cases'
-                        ? 'Call intake.'
-                        : activeTool?.title || 'Tool preview'}
+                      : 'Cases.'}
               </h1>
               {view === 'desk' && (
                 <>
@@ -421,16 +409,12 @@ function App() {
                       <span>
                         {mode === 'ask' ? (
                           <Layers2 />
-                        ) : mode === 'build' ? (
-                          <Cloud />
                         ) : (
                           <Save />
                         )}
                         {mode === 'ask'
                           ? 'On-device Gemini'
-                          : mode === 'build'
-                            ? 'Cloud Gemini · sends your request'
-                            : 'Shared workspace note'}
+                          : 'Shared workspace note'}
                       </span>
                       <button
                         className="send"
@@ -517,8 +501,7 @@ function App() {
                     </button>
                     <button
                       onClick={() =>
-                        compose(
-                          'build',
+                        openLibrary(
                           data.job
                             ? compare
                             : 'Build a searchable index of my workspace notes.',
@@ -534,30 +517,17 @@ function App() {
                   </div>
                 </>
               )}
-              {view === 'cases' && <div className="modebar">
-                <button className={phoneView ? 'selected' : ''} aria-pressed={phoneView} onClick={openPhone}>Phone call</button>
-                <button className={!phoneView ? 'selected' : ''} aria-pressed={!phoneView} onClick={()=>setPhoneView(false)}>Simulation</button>
+              {view === 'cases' && <div className="modebar case-tabs" aria-label="Case workflow">
+                {[['folders','Case files'],['phone','Phone call'],['intake','Simulation']].map(([id,label]) =>
+                  <button key={id} className={caseTab === id ? 'selected' : ''} aria-pressed={caseTab === id}
+                    onClick={() => chooseCaseTab(id)}>{label}</button>)}
               </div>}
-              {phoneOpened && <div hidden={view !== 'cases' || !phoneView}>
-                <PhoneIntake key={key} workspaceKey={key} folders={data.cases || []} onOpenCase={id=>setFiledCase({id})} onFiled={(updated, id) => {
-                  version.current++;
-                  setSession({key,data:updated});
-                  setFiledCase({id});
-                }}/>
+              {phoneOpened && <div hidden={view !== 'cases' || caseTab !== 'phone'}>
+                <PhoneIntake key={key} workspaceKey={key} folders={data.cases || []} onOpenCase={setActiveCase}
+                  onFiled={(updated,id) => {saved(updated); setActiveCase(id);}}/>
               </div>}
-              {['cases','folders'].includes(view) && (
-                <CaseDesk
-                  phoneOnly={phoneView || view === 'folders'}
-                  filedCase={filedCase}
-                  key={key}
-                  workspaceKey={key}
-                  data={data}
-                  onSaved={(updated) => {
-                    version.current++;
-                    setSession({ key, data: updated });
-                  }}
-                />
-              )}
+              {view === 'cases' && <CaseDesk key={key} workspaceKey={key} data={data}
+                phoneOnly={caseTab !== 'intake'} active={activeCase} setActive={setActiveCase} onSaved={saved}/>}
               {view === 'notes' && (
                 <>
                   <div className="section-head">
@@ -576,97 +546,17 @@ function App() {
                   )}
                 </>
               )}
-              {view === 'tools' && (
-                <>
-                  <div className="section-head">
-                    <span>{data.tools.length} saved in this workspace</span>
-                    <button className="solid" onClick={() => compose('build')}>
-                      <Plus size={15} />
-                      Build a tool
-                    </button>
-                  </div>
-                  {draft && (
-                    <button
-                      className="tool-row"
-                      onClick={() => {
-                        setToolId('');
-                        go('tool');
-                      }}
-                    >
-                      <SquareTerminal />
-                      Resume draft · {draft.title}
-                      <ChevronRight />
-                    </button>
-                  )}
-                  {data.tools.map((t) => (
-                    <button
-                      className="tool-row"
-                      key={t.id}
-                      onClick={() => {
-                        setToolId(t.id);
-                        setFrameStatus(null);
-                        go('tool');
-                      }}
-                    >
-                      <Columns3 />
-                      {t.title}
-                      <ChevronRight />
-                    </button>
-                  ))}
-                  {!data.tools.length && !draft && (
-                    <div className="empty">
-                      <Shapes />
-                      <h2>What would make this job easier?</h2>
-                      <p>
-                        Describe a tool in your own words, preview it, then add
-                        it here.
-                      </p>
-                    </div>
-                  )}
-                </>
-              )}
-              {view === 'tool' && activeTool && (
-                <>
-                  <div className="section-head">
-                    <span>
-                      {toolId ? 'Saved workspace tool' : 'Generated preview'}
-                    </span>
-                    {!toolId && (
-                      <button
-                        className="solid"
-                        onClick={publish}
-                        disabled={frameStatus !== '' || !!busy}
-                      >
-                        <Plus size={15} />
-                        Add to workspace
-                      </button>
-                    )}
-                  </div>
-                  <div className="tool-screen">
-                    <ToolFrame
-                      tool={activeTool}
-                      context={context}
-                      onStatus={setFrameStatus}
-                      onSelect={toolId ? select : previewSelect}
-                    />
-                  </div>
-                  {!toolId && (
-                    <p className="status">
-                      {frameStatus === null
-                        ? 'Checking generated code…'
-                        : frameStatus ||
-                          'Preview ready. Add the tool to enable workspace changes.'}
-                    </p>
-                  )}
-                  <button className="text-btn" onClick={() => go('tools')}>
-                    Back to my tools
-                  </button>
-                </>
-              )}
+              <div hidden={view !== 'tools'}>
+                <ToolLibrary key={key + ':' + builder.serial} tools={tools} workspaceKey={key}
+                  seed={builder.seed} onSaved={saved} onLaunch={setOpenTool}/>
+              </div>
             </>
           )}
         </div>
       </main>
+      {data && <ToolDock tools={tools} activeId={openTool} onLaunch={setOpenTool}
+        onLibrary={() => openLibrary()} workspace={data} workspaceKey={key} folder={folder}
+        onCase={setActiveCase} onSaved={saved} onSelect={select}/>}
       {creating && (
         <div className="overlay">
           <form className="dialog" onSubmit={create}>
@@ -696,5 +586,4 @@ function App() {
     </div>
   );
 }
-function previewSelect() {}
 createRoot(document.getElementById('root')).render(<App />);

@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Folder, Phone, ClipboardList } from 'lucide-react';
 import { fields, stages } from './case-fields.mjs';
-import {CaseWidgets} from './CaseWidgets.jsx';
 import {VisitActions} from './VisitActions.jsx';
 import { AIIntake } from './AIIntake.jsx';
 import { paths, caption } from './call-samples.mjs';
@@ -20,7 +19,7 @@ const newCall = (phone) => ({
 });
 const errorText = (err) => err?.message || 'Could not process this call.';
 
-function CaseFolder({ folder, inbox, working, save, onDelete, widgets, workspaceKey, onSaved }) {
+function CaseFolder({ folder, inbox, working, save, onDelete }) {
   const [editing, setEditing] = useState(null);
   const [value, setValue] = useState('');
   const lastCallerId = folder.calls.filter(call => call.source === 'twilio' && call.phone).at(-1)?.phone;
@@ -52,7 +51,6 @@ function CaseFolder({ folder, inbox, working, save, onDelete, widgets, workspace
           <b>Ask next</b> {missing[0][2]}
         </div>
       )}
-      <CaseWidgets folder={folder} widgets={widgets} workspaceKey={workspaceKey} onSaved={onSaved}/>
       <VisitActions key={JSON.stringify([folder.id, facts.address, facts.area, facts.visit])} folder={folder} />
       <div className="stage-grid">
         {stages.map(([title, rows]) => (
@@ -157,7 +155,7 @@ function CaseFolder({ folder, inbox, working, save, onDelete, widgets, workspace
   );
 }
 
-export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, filedCase }) {
+export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setActive }) {
   const [mode, setMode] = useState('human');
   const [scenario, setScenario] = useState('busy'),
     [source, setSource] = useState('audio');
@@ -168,8 +166,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, filedCase }) 
     [transcript, setTranscript] = useState(''),
     [facts, setFacts] = useState(null);
   const [call, setCall] = useState(null),
-    [destination, setDestination] = useState(''),
-    [active, setActive] = useState('');
+    [destination, setDestination] = useState('');
   const [status, setStatus] = useState(''),
     [error, setError] = useState(''),
     [working, setWorking] = useState(false);
@@ -182,7 +179,6 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, filedCase }) 
     inbox = data.inbox || [];
   const real = call?.source === 'twilio';
   const path = paths[scenario] || [];
-  useEffect(() => { if (filedCase) setActive(filedCase.id); }, [filedCase]);
   const [recordUrl, setRecordUrl] = useState('');
   const [editedTranscript, setEditedTranscript] = useState(false);
   const transcriptBox = useRef(null);
@@ -633,9 +629,6 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, filedCase }) 
         <CaseFolder
           key={currentFolder.id}
           folder={currentFolder}
-          widgets={data.caseWidgets}
-          workspaceKey={workspaceKey}
-          onSaved={onSaved}
           inbox={inbox}
           onDelete={deleteCase}
           save={confirmItem}

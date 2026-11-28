@@ -600,3 +600,50 @@ h2 {
   width: 100%;
   font: inherit;
 }
+
+.workspace-main {min-width:0; padding-right:76px;}
+.case-tabs {margin:18px 0;}
+.tool-library .tool-row {background:#fffefa;}
+.tool-library .tool-row small {color:#667167;}
+.dock-glyph, .dock-items button {
+  display:grid; place-items:center; flex:none; width:40px; height:40px;
+  background:#dce7dc; color:#274a3b; font-weight:650; font-size:14px;
+  border:1px solid #b7cbbd; border-radius:12px;
+}
+.tool-dock {
+  position:fixed; z-index:2; right:12px; top:50%; transform:translateY(-50%);
+  display:flex; flex-direction:column; align-items:center; gap:7px;
+  padding:7px; border-radius:19px; border:1px solid #c0cabd;
+  background:#eef1e9f2; box-shadow:0 5px 20px #23382f20;
+}
+.dock-items {display:flex; flex-direction:column; gap:6px; max-height:65dvh; overflow:auto;}
+.dock-items:empty {display:none;}
+.dock-items button:nth-child(3n+2) {color:#704c34; background:#f3e4d2; border-color:#d3b99a;}
+.dock-items button:nth-child(3n) {color:#435977; background:#e0e8f1; border-color:#bccee1;}
+.dock-items button:hover,.dock-items button:focus-visible {filter:brightness(.94);}
+.dock-items button[aria-pressed="true"] {box-shadow:inset 0 0 0 2px #385b48;}
+.dock-add,.dock-close {display:grid; place-items:center; border:0; color:#365544; background:transparent;}
+.dock-add {width:40px; height:36px;}
+.dock-add:hover,.dock-close:hover {background:#dce7dc;}
+.dock-panel {
+  position:fixed; z-index:2; top:50%; right:82px; transform:translateY(-50%);
+  width:min(390px,calc(100vw - 100px)); max-height:85dvh; overflow:auto;
+  background:#fffefa; border:1px solid #bccabd; border-radius:14px;
+  padding:18px; box-shadow:0 12px 46px #263a2c38;
+}
+.dock-panel header {display:flex; justify-content:space-between; gap:12px; align-items:flex-start;}
+.dock-panel header small,.dock-case {color:#596a5b; font-size:12px;}
+.dock-panel header h2 {margin:4px 0 12px; overflow-wrap:anywhere;}
+.dock-close {min-width:32px; height:32px;}
+.dock-case {display:block;}
+.dock-case select {display:block; width:100%; margin-top:5px; padding:7px; border:1px solid #c5cdc0; border-radius:5px; background:white;}
+.dock-panel .case-widget,.dock-panel .tool-screen {border:0; margin:8px 0 0; padding:0;}
+.dock-panel iframe {height:clamp(185px,32dvh,340px);}
+.dock-panel .case-actions {flex-wrap:wrap;}
+.overlay {z-index:5;}
+@media(max-width:620px) {
+  .workspace-main {padding:0 0 76px;}
+  .tool-dock {top:auto; right:auto; left:50%; bottom:max(8px,env(safe-area-inset-bottom)); transform:translateX(-50%); flex-direction:row; max-width:95vw;}
+  .dock-items {flex-direction:row; max-width:72vw;}
+  .dock-panel {top:auto; right:10px; bottom:calc(75px + env(safe-area-inset-bottom)); transform:none; width:calc(100% - 20px); max-height:70dvh;}
+}
