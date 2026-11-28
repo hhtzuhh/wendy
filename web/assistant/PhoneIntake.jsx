@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {maskedPhone, maskPhoneText} from '../client/caller-display.mjs';
+import {useWorkspaceCalendar} from './WorkspaceCalendar.jsx';
 import {liveIntake} from './live-intake.mjs';
 import {transcribeSegment, extractCase, caseModel} from './call-inference.mjs';
 import {recordRows, templateRows} from './case-fields.mjs';
@@ -8,8 +9,12 @@ export function PhoneIntake({workspaceKey, folders, template, onOpenCase, onFile
   const frame = useRef(null);
   const cases = useRef();
   cases.current = {folders, onOpenCase, template};
-  const filed = useRef(onFiled);
-  filed.current = onFiled;
+  const {scheduleFiledCall} = useWorkspaceCalendar();
+  const filed = useRef();
+  filed.current = (data, caseId, callId) => {
+    onFiled(data,caseId);
+    scheduleFiledCall(data.cases.find(folder => folder.id === caseId),callId);
+  };
   const [height, setHeight] = useState(250);
   const [draft, setDraft] = useState(null);
   const [dialogue, setDialogue] = useState([]);
@@ -126,7 +131,7 @@ export function PhoneIntake({workspaceKey, folders, template, onOpenCase, onFile
       }
       if (data.event === 'filed') {
         setDraft(prev=>prev?.callId === data.callId ? {...prev,saved:true,next:null,localStatus:prev.localStatus?.includes('Saving to call history') ? 'Saved to call history.' : prev.localStatus} : prev);
-        filed.current(data.workspace, data.caseId);
+        filed.current(data.workspace, data.caseId, data.callId);
       }
     }
     window.addEventListener('message',receive);

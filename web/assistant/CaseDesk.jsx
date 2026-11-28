@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Folder, Phone, ClipboardList } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { ChevronDown, Folder, Phone, ClipboardList } from 'lucide-react';
 import { defaultTemplate, recordRows, templateRows } from './case-fields.mjs';
 import {ToolFrame} from './ToolFrame.jsx';
 import {caseWidgetContext} from './case-widget.mjs';
 import {TemplateEditor} from './TemplateEditor.jsx';
+import {CalendarOverview, useWorkspaceCalendar} from './WorkspaceCalendar.jsx';
 import {VisitActions} from './VisitActions.jsx';
 import { AIIntake } from './AIIntake.jsx';
 import { paths, caption } from './call-samples.mjs';
@@ -44,6 +45,7 @@ function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, te
   const visible = new Set(rows.map(([id]) => id));
   const previous = fields.filter(([id]) => !visible.has(id) && facts[id]);
   const [showVisit, setShowVisit] = useState(false);
+  const visitPanelId = useId();
   function renderField([key, label]) {
     return (
       <div key={key}>
@@ -133,9 +135,19 @@ function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, te
       {!!previous.length && <details><summary>Additional recorded details ({previous.length})</summary>
         <dl className="work-order-fields">{previous.map(renderField)}</dl>
       </details>}
-      <details onToggle={e => setShowVisit(e.currentTarget.open)}><summary>Site visit and map</summary>
-        {showVisit && <VisitActions key={JSON.stringify([folder.id,facts.address,facts.area,facts.visit])} folder={folder}/>}
-      </details>
+      <button
+        type="button"
+        className="site-visit-toggle"
+        aria-expanded={showVisit}
+        aria-controls={visitPanelId}
+        onClick={() => setShowVisit(open => !open)}
+      >
+        Site visit and map
+        <ChevronDown size={18} aria-hidden="true" />
+      </button>
+      <div id={visitPanelId} hidden={!showVisit}>
+        {showVisit && <VisitActions key={facts.visit || ''} folder={folder}/>}
+      </div>
       {fields.some(([id]) => !facts[id] && folder.calls.some(c => c.followUp?.includes(id))) && (
         <div className="next-question"><b>Follow up</b>{fields.filter(([id]) =>
           !facts[id] && folder.calls.some(c => c.followUp?.includes(id))).map(([, label]) => label).join(', ')}</div>
@@ -179,6 +191,7 @@ function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, te
 }
 
 export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setActive }) {
+  const {scheduleFiledCall} = useWorkspaceCalendar();
   const template = data.workOrderTemplate || defaultTemplate;
   const fields = templateRows(template);
   const [mode, setMode] = useState('human');
@@ -386,6 +399,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
         f.calls.some((entry) => entry.id === call.id),
       );
       setActive(folder.id);
+      scheduleFiledCall(folder, call.id);
       setCall(null);
       setFacts(null);
       setTranscript('');
@@ -432,7 +446,10 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
       {mode === 'ai' && !real ? <>
         <AIIntake folders={folders} workspaceKey={workspaceKey} phone={phone}
           newCall={newCall} working={working} run={run} cancel={reset}
-          onFiled={(updated, id) => { onSaved(updated); setActive(id); }} />
+          onFiled={(updated, id, callId) => {
+            onSaved(updated); setActive(id);
+            scheduleFiledCall(updated.cases.find(f => f.id === id), callId);
+          }} />
         {error && <p role="alert" className="alert">{error}</p>}
       </> : <>
       <section className="intake-card">
@@ -634,6 +651,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
       )}
       </>}
       </>}
+      <CalendarOverview/>
       <div className="section-head">
         <h2>Case folders</h2>
         <span>{folders.length} saved</span>

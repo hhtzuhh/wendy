@@ -42,7 +42,7 @@ export function AIIntake({folders, workspaceKey, phone, newCall, working, run, c
   async function save(op) {
     const data = await request(workspaceKey, op);
     const folder = data.cases.find(f => f.calls.some(c => c.id === op.call.id));
-    onFiled(data, folder.id);
+    onFiled(data, folder.id, op.call.id);
     setPending(null);
     setStatus('Call filed in ' + folder.name + ' · ' + folder.area + '.');
   }

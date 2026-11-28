@@ -39,10 +39,10 @@ function cablePrices(context) {
 
 export function analyticsExample() {
   const records = [
-    ['Alex','Chelsea','2026-09-03','1.12'], ['Sam','East Village','2026-09-11','1.18'],
-    ['Jo','Chelsea','2026-09-24','1.15'], ['Lee','Tribeca','2026-10-08','1.27'],
-    ['Morgan','Chelsea','2026-10-23','1.24'], ['Avery','East Village','2026-11-04','1.31'],
-    ['Robin','West Village','2026-11-18','1.29'], ['Taylor','Chelsea','2026-11-21','0.79'],
+    ['Alex','Chelsea','2026-09-03','1.12','215 W 23rd St, Chelsea, New York, NY 10011'], ['Sam','East Village','2026-09-11','1.18','118 E 9th St, East Village, New York, NY 10003'],
+    ['Jo','Chelsea','2026-09-24','1.15','320 W 18th St, Chelsea, New York, NY 10011'], ['Lee','Tribeca','2026-10-08','1.27','75 Franklin St, Tribeca, New York, NY 10013'],
+    ['Morgan','Chelsea','2026-10-23','1.24','240 W 27th St, Chelsea, New York, NY 10001'], ['Avery','East Village','2026-11-04','1.31','214 E 10th St, East Village, New York, NY 10003'],
+    ['Robin','West Village','2026-11-18','1.29','92 Perry St, West Village, New York, NY 10014'], ['Taylor','Chelsea','2026-11-21','0.79','145 W 21st St, Chelsea, New York, NY 10011'],
   ];
   return {
     title:'Manhattan service calls · sample data', notes:[], job:null, selection:null,
@@ -51,9 +51,9 @@ export function analyticsExample() {
       {id:'sample-cable-prices',title:'Cable unit prices',code:'const render = '+cablePrices.toString()},
     ],
     workOrderTemplate:{version:2,fields:[...defaultTemplate.fields,...extraFields]},
-    cases:records.map(([name,area,date,unitPrice],i) => {
+    cases:records.map(([name,area,date,unitPrice,address],i) => {
       const conduit = i === records.length-1;
-      const facts = {name,area,scope:conduit?'Replace conduit':'Replace kitchen wiring',
+      const facts = {name,area,address,scope:conduit?'Replace conduit':'Replace kitchen wiring',
         material:conduit?'1/2-inch EMT conduit':'12/2 NM-B cable', priceUnit:'ft', unitPrice};
       const id = (i+1).toString(16).padStart(8,'0')+'-0000-4000-8000-000000000000';
       return {id,name,area,facts,createdWithTemplateVersion:2,

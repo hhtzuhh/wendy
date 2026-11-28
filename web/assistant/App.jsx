@@ -31,6 +31,7 @@ import {
 import {mapPrompt} from './analytics-data.mjs';
 import { ask } from './ai.mjs';
 import {PhoneIntake} from './PhoneIntake.jsx';
+import { CalendarProvider } from './WorkspaceCalendar.jsx';
 import { CaseDesk } from './CaseDesk.jsx';
 import {ToolDock, ToolLibrary} from './Tools.jsx';
 import {
@@ -523,12 +524,14 @@ function App() {
                   <button key={id} className={caseTab === id ? 'selected' : ''} aria-pressed={caseTab === id}
                     onClick={() => chooseCaseTab(id)}>{label}</button>)}
               </div>}
+              <CalendarProvider key={key} workspaceKey={key}>
               {phoneOpened && <div hidden={view !== 'cases' || caseTab !== 'phone'}>
                 <PhoneIntake template={data.workOrderTemplate} key={key} workspaceKey={key} folders={data.cases || []} onOpenCase={setActiveCase}
                   onFiled={(updated,id) => {saved(updated); setActiveCase(id);}}/>
               </div>}
               {view === 'cases' && <CaseDesk key={key} workspaceKey={key} data={data}
                 phoneOnly={caseTab !== 'intake'} active={activeCase} setActive={setActiveCase} onSaved={saved}/>}
+              </CalendarProvider>
               {view === 'notes' && (
                 <>
                   <div className="section-head">
