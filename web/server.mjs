@@ -57,7 +57,11 @@ async function body(req, limit = 65536) {
   return Buffer.concat(pieces).toString('utf8');
 }
 
-export function webhook(cfg) {
+async function readLeg(cfg, id) {
+  return twilio(cfg.account, cfg.auth).calls(id).fetch();
+}
+
+export function webhook(cfg, lookup = id => readLeg(cfg, id)) {
   return async (req, res) => {
     if (![incomingPath, outgoingPath].includes(req.url)) return reply(res, 404);
     if (req.method !== 'POST') return reply(res, 405);
@@ -73,7 +77,17 @@ export function webhook(cfg) {
       if (!valid || params.AccountSid !== cfg.account) return reply(res, 403);
       const xml = new twilio.twiml.VoiceResponse();
       if (req.url === outgoingPath) {
-        xml.reject();
+        const employee = cfg.staff.some(([id]) => params.From === 'client:' + id);
+        if (!employee || !/^CA[0-9a-f]{32}$/i.test(params.ReturnCall || '') || !cfg.number) {
+          xml.reject();
+        } else {
+          const leg = await lookup(params.ReturnCall);
+          const parent = leg.to === params.From && leg.parentCallSid ? await lookup(leg.parentCallSid) : null;
+          if (parent?.direction === 'inbound' && parent.to === cfg.number &&
+              /^\+[1-9]\d{6,14}$/.test(parent.from) && parent.from !== cfg.number) {
+            xml.dial({callerId:cfg.number, answerOnBridge:true, timeout:30}).number(parent.from);
+          } else xml.reject();
+        }
       } else {
         if (!cfg.number || !cfg.staff.length || !cfg.app || !cfg.apiKey || !cfg.secret) return reply(res, 503, 'Complete the voice configuration.');
         if (params.To !== cfg.number || params.Direction !== 'inbound') return reply(res, 403);
@@ -114,7 +128,9 @@ export function desk(cfg) {
         const raw = process.env.FIREBASE_WEB_CONFIG_FILE
           ? JSON.parse(await readFile(process.env.FIREBASE_WEB_CONFIG_FILE, 'utf8')) : {};
         const app = Object.fromEntries(['apiKey','appId','projectId','authDomain','messagingSenderId'].map(key => [key,raw[key]]));
-        return reply(res,200,JSON.stringify({app,siteKey:process.env.FIREBASE_RECAPTCHA_SITE_KEY || '',
+        return reply(res,200,JSON.stringify({app,
+          calendarClientId:process.env.GOOGLE_CALENDAR_CLIENT_ID || '', mapsEmbedKey:process.env.GOOGLE_MAPS_EMBED_KEY || '',
+          siteKey:process.env.FIREBASE_RECAPTCHA_SITE_KEY || '',
           model:process.env.FIREBASE_CLOUD_MODEL || 'gemini-3.5-flash-lite'}),'application/json');
       } catch { return reply(res,503,JSON.stringify({error:'Check the Firebase web configuration file.'}),'application/json'); }
     }

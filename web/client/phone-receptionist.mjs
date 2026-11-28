@@ -1,11 +1,44 @@
 // Twilio owns its microphone and remote tracks. Only synthesized speech feeds the AI uplink.
 export class ReceptionistInput {
   session = null;
+  microphoneMuted = false;
+  solo = false;
+  microphone = null;
+  processed = null;
   async createProcessedStream(microphone) {
-    return this.session ? this.session.uplink.stream : microphone.clone();
+    if (this.session) return this.session.uplink.stream;
+    this.microphone = microphone;
+    const stream = this.processed = microphone.clone();
+    if (this.microphoneMuted || this.solo) {
+      for (const track of stream.getAudioTracks()) track.enabled = false;
+    }
+    return stream;
   }
   async destroyProcessedStream(stream) {
+    if (this.processed === stream) this.processed = this.microphone = null;
     for (const track of stream.getTracks()) track.stop();
+  }
+}
+
+// Twilio plays these clones. The original remote stream stays available to transcription.
+export class CallPlayback {
+  outputs = new Set();
+  muted = false;
+  setMuted(muted) {
+    this.muted = muted;
+    for (const stream of this.outputs) {
+      for (const track of stream.getAudioTracks()) track.enabled = !muted;
+    }
+  }
+  async createProcessedStream(remote) {
+    const output = remote.clone();
+    this.outputs.add(output);
+    for (const track of output.getAudioTracks()) track.enabled = !this.muted;
+    return output;
+  }
+  async destroyProcessedStream(output) {
+    this.outputs.delete(output);
+    for (const track of output.getTracks()) track.stop();
   }
 }
 
@@ -43,6 +76,7 @@ export class PhoneReceptionist {
     this.uplink = this.context.createMediaStreamDestination();
     this.abort = new AbortController();
     this.facts = {};
+    this.transcript = [];
     this.deferred = [];
   }
   async prepare() {
@@ -88,6 +122,8 @@ export class PhoneReceptionist {
       this.packet = packet;
       Object.assign(this.facts,packet.changes);
       this.deferred = packet.deferred;
+      if (packet.heard) this.transcript.push('Customer: '+packet.heard);
+      this.transcript.push('AI receptionist: '+packet.reply);
       this.render(packet,this.facts);
       const raw = atob(packet.audio);
       const buffer = this.context.createBuffer(1,raw.length,8000);

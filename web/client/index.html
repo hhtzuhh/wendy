@@ -17,7 +17,14 @@
   <section aria-labelledby="call-heading">
     <h2 id="call-heading">Current call</h2>
     <p id="call-status" role="status">No incoming call</p>
-    <div class="row"><button id="accept" disabled>Accept</button><button id="accept-ai" disabled>Accept with AI</button><button id="reject" class="secondary" disabled>Reject</button><button id="end" class="end" disabled>End call</button></div>
+    <div class="row"><button id="accept" disabled>Accept</button><button id="accept-ai" disabled>Accept with AI</button><button id="reject" class="secondary" disabled>Reject</button><button type="button" id="microphone" class="secondary">Mute computer mic</button><button id="end" class="end" disabled>End call</button></div>
+    <fieldset id="audio-source"><legend>Call audio</legend>
+      <div class="row"><button type="button" class="source" id="two-way" aria-pressed="true">Two-way call</button>
+      <button type="button" class="source" id="business" aria-pressed="false">Business · computer mic</button>
+      <button type="button" class="source" id="customer" aria-pressed="false">Customer · phone mic</button></div>
+      <small id="source-status" role="status">Both people can speak and hear each other.</small>
+    </fieldset>
+    <div class="row" id="returns" hidden><label>Received call <select id="return-list"></select></label><button type="button" id="return-call" disabled>Call back</button></div>
     <dl><dt>Employee microphone</dt><dd id="local">Idle</dd><dt>Caller audio</dt><dd id="remote">Idle</dd></dl>
   </section>
   <section id="phone-intake" hidden><h2>AI receptionist</h2>

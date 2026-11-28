@@ -53,6 +53,7 @@ export function AIIntake({folders, workspaceKey, phone, newCall, working, run, c
       const call = newCall(phone);
       const known = {...folder?.facts};
       const collected = {};
+      const conversation = [];
       const stage = folder?.stage || 'Intake';
       const context = new AudioContext();
       function turn(data) {
@@ -78,7 +79,9 @@ export function AIIntake({folders, workspaceKey, phone, newCall, working, run, c
           Object.assign(collected, packet.changes);
           showFacts({...known});
           setDeferred(packet.deferred);
-          setTurns(last => [...last, ...(packet.heard ? [['Customer', packet.heard]] : []), ['AI receptionist', packet.reply]]);
+          if (packet.heard) conversation.push(['Customer',packet.heard]);
+          conversation.push(['AI receptionist',packet.reply]);
+          setTurns([...conversation]);
           setStatus('AI receptionist speaking…');
           await play(context, packet.audio, signal);
           if (!packet.next) break;
@@ -105,7 +108,7 @@ export function AIIntake({folders, workspaceKey, phone, newCall, working, run, c
           setStatus('This case already has the relevant intake details.');
           return;
         }
-        const op = {type:'file-call', destination, facts:collected, call, followUp:packet.deferred};
+        const op = {type:'file-call', destination, facts:collected, transcript:conversation.map(([who,text])=>who+': '+text).join('\n'), call, followUp:packet.deferred};
         setPending(op);
         setStatus('Saving the call…');
         await save(op);

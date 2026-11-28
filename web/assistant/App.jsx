@@ -538,7 +538,7 @@ function App() {
                 <button className={!phoneView ? 'selected' : ''} aria-pressed={!phoneView} onClick={()=>setPhoneView(false)}>Simulation</button>
               </div>}
               {phoneOpened && <div hidden={view !== 'cases' || !phoneView}>
-                <PhoneIntake key={key} workspaceKey={key} onFiled={(updated, id) => {
+                <PhoneIntake key={key} workspaceKey={key} folders={data.cases || []} onOpenCase={id=>setFiledCase({id})} onFiled={(updated, id) => {
                   version.current++;
                   setSession({key,data:updated});
                   setFiledCase({id});

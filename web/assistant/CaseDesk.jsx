@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Folder, Phone, ClipboardList } from 'lucide-react';
 import { fields, stages } from './case-fields.mjs';
+import {VisitActions} from './VisitActions.jsx';
 import { AIIntake } from './AIIntake.jsx';
 import { paths, caption } from './call-samples.mjs';
 import { liveIntake } from './live-intake.mjs';
@@ -18,7 +19,7 @@ const newCall = (phone) => ({
 });
 const errorText = (err) => err?.message || 'Could not process this call.';
 
-function CaseFolder({ folder, working, save, onDelete }) {
+function CaseFolder({ folder, inbox, working, save, onDelete }) {
   const [editing, setEditing] = useState(null);
   const [value, setValue] = useState('');
   const lastCallerId = folder.calls.filter(call => call.source === 'twilio' && call.phone).at(-1)?.phone;
@@ -45,23 +46,12 @@ function CaseFolder({ folder, working, save, onDelete }) {
       <button className="share" disabled={working} onClick={onDelete}>
         Delete case
       </button>
-      <label>
-        Current stage
-        <select
-          value={stage}
-          disabled={working}
-          onChange={(e) => save('stage', e.target.value)}
-        >
-          {stages.map(([name]) => (
-            <option key={name}>{name}</option>
-          ))}
-        </select>
-      </label>
       {missing.length > 0 && (
         <div className="next-question">
           <b>Ask next</b> {missing[0][2]}
         </div>
       )}
+      <VisitActions key={JSON.stringify([folder.id, facts.address, facts.area, facts.visit])} folder={folder} />
       <div className="stage-grid">
         {stages.map(([title, rows]) => (
           <section key={title}>
@@ -127,9 +117,9 @@ function CaseFolder({ folder, working, save, onDelete }) {
       )}
       <h3>Call history</h3>
       <ul className="history">
-        {folder.calls
-          .slice()
-          .reverse()
+        {folder.calls.concat(inbox.filter(c => c.transcript && folder.calls.some(original => original.id === c.returnOf))
+          .map(c=>({...c,incomplete:true,draft:true})))
+          .sort((a,b) => b.at.localeCompare(a.at))
           .map((call) => (
             <li key={call.id}>
               <Phone size={14} />
@@ -137,11 +127,15 @@ function CaseFolder({ folder, working, save, onDelete }) {
                 {call.phone || 'Caller ID unavailable'} ·{' '}
                 {call.source === 'simulation'
                   ? 'Simulated call'
-                  : 'Twilio call'}{' '}
+                  : call.returnOf ? 'Callback' : 'Incoming call'}{' '}
                 · {new Date(call.at).toLocaleString('en-US')}
-                <details>
+                {call.transcript ? <details>
+                  <summary>{call.draft ? 'Transcript draft' : call.incomplete ? 'Partial transcript' : 'Conversation transcript'}</summary>
+                  <p className="history-transcript">{call.transcript}</p>
+                </details> : <p>{call.transcript === '' ? 'No speech was transcribed.' : 'Transcript unavailable for this call.'}</p>}
+                {!call.draft && <details>
                   <summary>Fields from this call</summary>
-                  {Object.entries(call.facts).map(([key, value]) => (
+                  {Object.entries(call.facts || {}).map(([key, value]) => (
                     <p key={key}>
                       {
                         stages
@@ -152,7 +146,7 @@ function CaseFolder({ folder, working, save, onDelete }) {
                     </p>
                   ))}
                   <small>{call.id}</small>
-                </details>
+                </details>}
               </div>
             </li>
           ))}
@@ -351,6 +345,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, filedCase }) 
         type: 'file-call',
         call: real ? call : { ...call, phone },
         facts,
+        transcript,
         destination,
       });
       signal.throwIfAborted();
@@ -385,6 +380,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, filedCase }) 
                 reset();
                 setMode('human');
                 setCall(item);
+                setTranscript(item.transcript || '');
                 setStatus('Add the call transcript to extract case fields.');
               }}
             >
@@ -635,6 +631,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, filedCase }) 
         <CaseFolder
           key={currentFolder.id}
           folder={currentFolder}
+          inbox={inbox}
           onDelete={deleteCase}
           save={confirmItem}
           working={working}

@@ -8,8 +8,9 @@ class SpeechCapture extends AudioWorkletProcessor {
     this.voiced = 0;
     this.quiet = 0;
     this.done = false;
-    this.port.onmessage = () => {
+    this.port.onmessage = event => {
       this.flush();
+      if (event?.data === 'flush') return;
       this.done = true;
       this.port.postMessage({ end: true });
     };
@@ -22,7 +23,7 @@ class SpeechCapture extends AudioWorkletProcessor {
         pcm.set(block, offset);
         offset += block.length;
       }
-      this.port.postMessage({ pcm }, [pcm.buffer]);
+      this.port.postMessage({ pcm, startFrame:this.startFrame }, [pcm.buffer]);
     }
     this.frames = [];
     this.length = this.voiced = this.quiet = 0;
@@ -37,6 +38,7 @@ class SpeechCapture extends AudioWorkletProcessor {
     this.frames.push(frame.slice());
     this.length += frame.length;
     if (speech) {
+      if (!this.voiced) this.startFrame = typeof currentFrame === 'number' ? currentFrame : 0;
       this.voiced += frame.length;
       this.quiet = 0;
     } else {

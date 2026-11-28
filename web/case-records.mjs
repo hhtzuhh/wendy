@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import {maskPhoneText} from './client/caller-display.mjs';
 import { fields, stages } from './assistant/case-fields.mjs';
 
 const normalized = (text) =>
@@ -34,8 +35,20 @@ export function recordCall(workspace, op) {
   )
     return;
   const waiting = workspace.inbox.find((entry) => entry.id === call.id);
-  if (op.type === 'incoming-call') {
+  if (op.type === 'incoming-call' || op.type === 'call-progress') {
+    if (op.call.returnOf) {
+      const original = [...workspace.inbox, ...workspace.cases.flatMap(f => f.calls)]
+        .find(c => c.id === op.call.returnOf && c.source === 'twilio' && !c.returnOf);
+      if (!original || !original.phone) throw Error('Select the original incoming call.');
+      Object.assign(call, {returnOf:original.id, phone:original.phone, callerId:original.callerId});
+    }
     if (call.source !== 'twilio') throw Error('Expected a Twilio call.');
+    if (op.type === 'call-progress') {
+      if (typeof op.transcript !== 'string') throw Error('Invalid transcript draft.');
+      const snapshot = maskPhoneText(op.transcript);
+      const entry = waiting || call;
+      if (snapshot.length > (entry.transcript || '').length) entry.transcript = snapshot;
+    }
     if (!waiting) workspace.inbox.push(call);
     return;
   }
@@ -56,11 +69,15 @@ export function recordCall(workspace, op) {
       normalized(folder.name) === normalized(facts.name) &&
       normalized(folder.area) === normalized(facts.area),
   );
-  let folder;
-  if (op.destination && op.destination !== 'new') {
+  const originalId = waiting?.returnOf || call.id;
+  const linked = workspace.cases.find(f => f.calls.some(c => c.id === originalId || c.returnOf === originalId));
+  let folder = linked;
+  if (linked && op.destination && op.destination !== linked.id)
+    throw Error('This call is linked to its original case.');
+  if (!linked && op.destination && op.destination !== 'new') {
     folder = workspace.cases.find((item) => item.id === op.destination);
     if (!folder) throw Error('Choose an existing case.');
-  } else if (op.destination !== 'new') {
+  } else if (!linked && op.destination !== 'new') {
     if (matches.length > 1)
       throw Error(
         'More than one case matches this name and location. Choose a folder.',
@@ -88,9 +105,13 @@ export function recordCall(workspace, op) {
     workspace.cases.push(folder);
   }
   const followUp = fields.map(([id]) => id).filter(id => Array.isArray(op.followUp) && op.followUp.includes(id) && !facts[id]);
-  folder.calls.push({ ...(waiting || call), facts, ...(followUp.length ? {followUp} : {}) });
+  if (op.transcript != null && typeof op.transcript !== 'string') throw Error('Invalid call transcript.');
+  const transcript = maskPhoneText(op.transcript ?? waiting?.transcript ?? '');
+  const laterFields = new Set(folder.calls.filter(entry => entry.at > call.at).flatMap(entry => Object.keys(entry.facts || {})));
+  folder.calls.push({ ...(waiting || call), facts, transcript, ...(op.incomplete === true && {incomplete:true}), ...(followUp.length ? {followUp} : {}) });
   const merged = { ...folder.facts, ...facts };
-  if (op.destination === folder.id) {
+  for (const key of laterFields) if (folder.facts[key]) merged[key] = folder.facts[key];
+  if (op.destination === folder.id || linked) {
     // A linked call may contain a different transcription of this case's identity.
     for (const key of ['name', 'area'])
       if (folder.facts[key]) merged[key] = folder.facts[key];

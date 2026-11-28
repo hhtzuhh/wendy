@@ -1,10 +1,10 @@
-import {PhoneReceptionist, ReceptionistInput} from './phone-receptionist.mjs';
+import {PhoneReceptionist, ReceptionistInput, CallPlayback} from './phone-receptionist.mjs';
 import { publishStreams, getVoiceStreams, voiceAudio } from './streams.mjs';
 
 import {maskedPhone, maskPhoneText} from './caller-display.mjs';
 
 const ui = Object.fromEntries(['login', 'code', 'registration', 'offline', 'call-status',
-  'accept', 'accept-ai','phone-intake','phone-status','phone-dialogue','phone-facts','retry-ai','workspace-link','reject', 'end', 'local', 'remote', 'message'].map(id => [id, document.getElementById(id)]));
+  'audio-source','source-status','two-way','business','customer','returns','return-list','return-call','microphone','accept', 'accept-ai','phone-intake','phone-status','phone-dialogue','phone-facts','retry-ai','workspace-link','reject', 'end', 'local', 'remote', 'message'].map(id => [id, document.getElementById(id)]));
 let device;
 let currentCall;
 let workspace = new URLSearchParams(globalThis.location?.hash.slice(1)).get('w') || globalThis.localStorage?.getItem('folio.workspace');
@@ -17,6 +17,28 @@ if (embedded) {
   new ResizeObserver(()=>notifyParent('resize',{height:Math.ceil(document.querySelector('main').getBoundingClientRect().height)+4})).observe(document.querySelector('main'));
 }
 const phoneInput = new ReceptionistInput();
+const playback = new CallPlayback();
+const modes = ['two-way','business','customer'];
+let audioMode = 'two-way';
+function syncAudioMode() {
+  phoneInput.solo = audioMode !== 'two-way' && !phoneSession && !inputProcessor;
+  playback.setMuted(phoneInput.solo);
+  ui['audio-source'].disabled = !!phoneSession || !!inputProcessor;
+  ui.microphone.disabled = !!phoneSession || phoneInput.solo;
+  for (const mode of modes) ui[mode].ariaPressed = String(mode === audioMode);
+  ui['source-status'].textContent = phoneInput.solo
+    ? 'Solo test · Call playback is off. Speak into the selected microphone.'
+    : 'Both people can speak and hear each other.';
+}
+for (const mode of modes) ui[mode].onclick = () => {
+  if (phoneSession || inputProcessor) return;
+  audioMode = mode;
+  syncAudioMode();
+  if (currentCall && phase !== 'ringing') {
+    currentCall.mute(phoneInput.solo || phoneInput.microphoneMuted);
+    refreshAudio(currentCall);
+  }
+};
 let phoneSession;
 let humanEnd;
 let callMetadata;
@@ -32,9 +54,9 @@ async function prepareWorkspace() {
   ui['workspace-link'].href = '/workspace/#view=intake&w=' + key;
 }
 const pendingIntakes = new Map();
-async function fileIntake(metadata, facts, followUp) {
+async function fileIntake(metadata, facts, followUp, transcript = '', incomplete = false) {
   try {
-    for (const op of [{type:'incoming-call',call:metadata},{type:'file-call',call:metadata,facts,followUp}]) {
+    for (const op of [{type:'incoming-call',call:metadata},{type:'file-call',call:metadata,facts,followUp,transcript,incomplete}]) {
       const res = await fetch('/api/workspace', {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+workspace},body:JSON.stringify(op)});
       if (!res.ok) throw Error('Could not file the call.');
       if (embedded && op.type === 'file-call') {
@@ -46,7 +68,7 @@ async function fileIntake(metadata, facts, followUp) {
     pendingIntakes.delete(metadata.id);
     if (!currentCall) ui['phone-status'].textContent='Call filed. Open the workspace to see the job.';
   } catch {
-    pendingIntakes.set(metadata.id, [metadata, facts, followUp]);
+    pendingIntakes.set(metadata.id, [metadata, facts, followUp, transcript, incomplete]);
     ui.message.textContent='The intake is waiting to be saved. Retry before closing the desk.';
   }
   retrySave.hidden = !pendingSaves.size && !pendingIntakes.size;
@@ -77,8 +99,38 @@ let streamTimer;
 let phase = 'idle';
 let identity;
 
+const returnCalls = new Map();
+let registered = false;
+let dialing;
+
+function rememberCalls(calls) {
+  for (const item of calls) {
+    if (item.source === 'twilio' && !item.returnOf && maskedPhone(item.phone)) {
+      returnCalls.set(item.id, {id:item.id,phone:maskedPhone(item.phone),at:item.at});
+    }
+  }
+  if (!returnCalls.size) return;
+  const ordered = [...returnCalls.values()].sort((a,b)=>b.at.localeCompare(a.at));
+  ui['return-list'].replaceChildren(...ordered.map(item => new Option(
+    item.phone + ' · ' + new Date(item.at).toLocaleString('en-US'), item.id)));
+  ui.returns.hidden = false;
+  ui['return-call'].disabled = !registered || phase !== 'idle';
+}
+
+async function loadReturnCalls() {
+  if (!workspace) return;
+  try {
+    const res = await fetch('/api/workspace', {headers:{Authorization:'Bearer '+workspace}});
+    if (!res.ok) return;
+    const data = await res.json();
+    rememberCalls([...(data.inbox || []),...(data.cases || []).flatMap(folder=>folder.calls)]);
+  } catch { /* The current call remains available if history cannot be loaded. */ }
+}
+
 function controls(next, label) {
   phase = next;
+  syncAudioMode();
+  ui['return-call'].disabled = !registered || next !== 'idle' || !returnCalls.size;
   ui['call-status'].textContent = label;
   ui.accept.disabled = ui.reject.disabled = next !== 'ringing';
   if (ui['accept-ai']) ui['accept-ai'].disabled = next !== 'ringing' || !!inputProcessor;
@@ -97,13 +149,17 @@ async function getToken() {
 
 function refreshAudio(call) {
   if (call !== currentCall || phase !== 'active') return;
-  const local = call.getLocalStream() || null;
-  const remote = call.getRemoteStream() || null;
+  const muted = phoneInput.solo ? audioMode === 'customer' : phoneInput.microphoneMuted && !phoneSession;
+  const local = muted ? null : phoneInput.solo ? phoneInput.microphone : call.getLocalStream() || null;
+  const remote = phoneInput.solo && audioMode === 'business' ? null : call.getRemoteStream() || null;
   publishStreams(local, remote);
   if (remote?.getAudioTracks().some(track => track.readyState === 'live')) phoneSession?.attach(remote);
   for (const [side, stream] of Object.entries({ local, remote })) {
     const live = stream?.getAudioTracks().some(track => track.readyState === 'live');
-    ui[side].textContent = side === 'local' && phoneSession ? 'AI voice' : live ? 'Live' : 'Waiting for audio';
+    ui[side].textContent = live ? 'Live' : 'Waiting for audio';
+    if (side === 'local' && muted) ui.local.textContent = 'Muted';
+    if (side === 'remote' && phoneInput.solo && audioMode === 'business') ui.remote.textContent = 'Muted';
+    if (side === 'local' && phoneSession) ui.local.textContent = 'AI voice';
   }
 }
 
@@ -121,26 +177,31 @@ function finish(call, message) {
     notifyParent('ended',{callId:callMetadata?.id});
     ui['retry-ai'].hidden = true;
     ui['phone-status'].textContent = 'Call ended.';
-    if (callMetadata && (Object.keys(session.facts).length || session.deferred.length))
-      void fileIntake(callMetadata,{...session.facts},[...session.deferred]);
+    if (callMetadata)
+      void fileIntake(callMetadata,{...session.facts},[...session.deferred],session.transcript.join('\n'));
   }
   callMetadata = null;
   currentCall = null;
   publishStreams();
-  ui.local.textContent = ui.remote.textContent = 'Idle';
+  ui.local.textContent = phoneInput.microphoneMuted ? 'Muted' : 'Idle';
+  ui.remote.textContent = 'Idle';
   controls('idle', message);
 }
 
-function incoming(call) {
-  if (currentCall) { call.ignore(); return; }
+function bindCall(call, original) {
+  const number = original?.phone || call.parameters.From;
+  if (!original && (currentCall || dialing)) { call.ignore(); return; }
   currentCall = call;
-  controls('ringing', 'Incoming call from ' + (maskedPhone(call.parameters.From) || 'unknown caller'));
+  if (original && (phoneInput.microphoneMuted || phoneInput.solo)) call.mute(true);
+  if (!original) controls('ringing', 'Incoming call from ' + (maskedPhone(number) || 'unknown caller'));
   ui.message.textContent = '';
-  call.on('accept', () => {
-    if (currentCall !== call) return;
+  const connected = () => {
+    if (currentCall !== call || phase === 'active') return;
+    if (!phoneSession && (phoneInput.microphoneMuted || phoneInput.solo)) call.mute(true);
     if (/^[a-f0-9]{32}$/.test(workspace) && call.parameters.CallSid) {
       callMetadata = {source:'twilio', id:call.parameters.CallSid,
-        phone:call.parameters.From || null, at:new Date().toISOString()};
+        phone:number || null, at:new Date().toISOString(), ...(original && {returnOf:original.id})};
+      if (!original) rememberCalls([callMetadata]);
       void saveReceivedCall(callMetadata);
     }
     if (phoneSession) notifyParent('connected',{phone:maskedPhone(call.parameters.From),callId:call.parameters.CallSid});
@@ -156,14 +217,22 @@ function incoming(call) {
           onStreams(getVoiceStreams());
           return () => voiceAudio.removeEventListener('change',change);
         },
-        save: facts => fileIntake(metadata, facts, []),
+        checkpoint: async transcript => {
+          const response = await fetch('/api/workspace', {method:'POST',
+            headers:{Authorization:'Bearer '+workspace,'Content-Type':'application/json'},
+            body:JSON.stringify({type:'call-progress',call:metadata,transcript})});
+          if (!response.ok) throw Error('The transcript draft could not be saved.');
+        },
+        save: (facts, transcript, incomplete) => fileIntake(metadata, facts, [], transcript, incomplete),
       }}));
     }
-    controls('active', 'Connected to ' + (maskedPhone(call.parameters.From) || 'caller'));
+    controls('active', 'Connected to ' + (maskedPhone(number) || 'caller'));
     clearInterval(streamTimer);
     refreshAudio(call);
     streamTimer = setInterval(() => refreshAudio(call), 500);
-  });
+  };
+  call.on('accept',connected);
+  if (original && call.status() === 'open') connected();
   call.on('audio', () => refreshAudio(call));
   call.on('disconnect', () => finish(call, 'Call ended'));
   call.on('cancel', () => finish(call, 'Caller disconnected or another employee answered'));
@@ -180,6 +249,9 @@ function goOffline() {
   const oldDevice = device;
   device = undefined;
   employeeCode = '';
+  dialing = null;
+  registered = false;
+  ui['return-call'].disabled = true;
   if (currentCall) finish(currentCall, 'Call ended');
   oldDevice?.destroy();
   ui.login.hidden = false;
@@ -201,16 +273,24 @@ ui.login.onsubmit = async event => {
     identity = grant.identity;
     const active = new Twilio.Device(grant.token, { tokenRefreshMs: 60000 });
     device = active;
-    if (active.audio) await active.audio.addProcessor(inputProcessor || phoneInput, false);
-    active.on('incoming', call => { if (device === active) incoming(call); });
+    if (active.audio) {
+      await active.audio.addProcessor(inputProcessor || phoneInput, false);
+      if (!inputProcessor) await active.audio.addProcessor(playback, true);
+    }
+    active.on('incoming', call => { if (device === active) bindCall(call); });
     active.on('registered', () => {
       if (device !== active) return;
+      registered = true;
+      void loadReturnCalls();
       ui.registration.textContent = 'Available as ' + identity;
       ui.login.hidden = true;
       ui.offline.hidden = false;
     });
     active.on('unregistered', () => {
-      if (device === active) ui.registration.textContent = 'Disconnected. Go offline and reconnect if this persists.';
+      if (device !== active) return;
+      registered = false;
+      ui['return-call'].disabled = true;
+      ui.registration.textContent = 'Disconnected. Go offline and reconnect if this persists.';
     });
     active.on('error', error => { if (device === active) ui.message.textContent = error.message; });
     active.on('tokenWillExpire', async () => {
@@ -226,10 +306,24 @@ ui.login.onsubmit = async event => {
     ui.message.textContent = err.message;
   }
 };
+ui.microphone.onclick = () => {
+  if (phoneSession || phoneInput.solo) return;
+  phoneInput.microphoneMuted = !phoneInput.microphoneMuted;
+  const muted = phoneInput.microphoneMuted;
+  ui.microphone.textContent = muted ? 'Unmute computer mic' : 'Mute computer mic';
+  ui.local.textContent = muted ? 'Muted' : 'Idle';
+  if (currentCall && phase !== 'ringing') {
+    currentCall.mute(muted);
+    refreshAudio(currentCall);
+  }
+};
 ui.accept.onclick = () => {
   if (!currentCall || phase !== 'ringing') return;
   controls('connecting', 'Connecting microphone and caller…');
-  try { currentCall.accept(); }
+  try {
+    if (phoneInput.microphoneMuted || phoneInput.solo) currentCall.mute(true);
+    currentCall.accept();
+  }
   catch (err) {
     ui.message.textContent = err.message;
     currentCall?.reject();
@@ -272,6 +366,8 @@ ui['accept-ai'].onclick = async () => {
     await Promise.all([session.prepare(),prepareWorkspace()]);
     if (currentCall !== call || phase !== 'connecting') { session.close(); return; }
     phoneInput.session = phoneSession = session;
+    syncAudioMode();
+    call.mute(false);
     ui['phone-intake'].hidden = false;
     ui['phone-dialogue'].replaceChildren();
     ui['phone-facts'].replaceChildren();
@@ -286,6 +382,27 @@ ui['accept-ai'].onclick = async () => {
   }
 };
 ui.reject.onclick = () => { if (phase === 'ringing') currentCall?.reject(); };
-ui.end.onclick = () => { currentCall?.disconnect(); };
+ui['return-call'].onclick = async () => {
+  const original = returnCalls.get(ui['return-list'].value);
+  if (!original || !registered || phase !== 'idle' || currentCall || dialing) return;
+  const attempt = {};
+  dialing = attempt;
+  controls('connecting','Calling ' + original.phone + '…');
+  ui.message.textContent = '';
+  try {
+    const call = await device.connect({params:{ReturnCall:original.id}});
+    if (dialing !== attempt) { call.disconnect(); return; }
+    if (call.status() === 'closed') throw Error('Call ended before connecting.');
+    bindCall(call,original);
+  } catch {
+    if (dialing === attempt) controls('idle','Could not connect the callback.');
+  } finally {
+    if (dialing === attempt) dialing = null;
+  }
+};
+ui.end.onclick = () => {
+  if (currentCall) currentCall.disconnect();
+  else if (dialing) { dialing = null; device?.disconnectAll(); controls('idle','Call cancelled'); }
+};
 ui.offline.onclick = goOffline;
 window.addEventListener('pagehide', goOffline);

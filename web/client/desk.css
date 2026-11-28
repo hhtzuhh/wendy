@@ -6,3 +6,8 @@ body.embedded {background:#fffefa;}
 .embedded section+section {border-top:1px solid #dce3d9;}
 .embedded h2 {font-size:1rem; margin:0 0 6px;}
 .embedded p,.embedded dl {margin:6px 0;}
+
+#audio-source{border:0;padding:0;margin:14px 0}
+#audio-source legend{padding:0;margin-bottom:6px;font-weight:600}
+#audio-source small{display:block;margin-top:6px}
+.source[aria-pressed="false"]{background:transparent;color:#24524c}

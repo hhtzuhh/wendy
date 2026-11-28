@@ -36,6 +36,7 @@ function update(current, op) {
     case 'confirm-case-item':
       confirmCaseItem(current, op);
       break;
+    case 'call-progress':
     case 'incoming-call':
     case 'file-call':
       recordCall(current, op);
@@ -110,7 +111,7 @@ export async function workspaceRequest(req, res) {
     let bytes = 0;
     const parts = [];
     for await (const chunk of req) {
-      if ((bytes += chunk.length) > 65536)
+      if ((bytes += chunk.length) > 4 * 1024 * 1024)
         return send(413, { error: 'Request too large.' });
       parts.push(chunk);
     }

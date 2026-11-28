@@ -118,3 +118,55 @@ test('the Manhattan callback supplies the full address that first-call intake le
   assert.equal(workspace.cases[0].calls.length,2);
   assert.equal(workspace.cases[0].facts.address,address);
 });
+
+test('a callback after a refresh preserves masked identity and files into the original job',()=>{
+  const original={source:'twilio',id:'CA'+'a'.repeat(32),phone:'212•••••••',callerId:'f'.repeat(64),at:new Date().toISOString()};
+  const w={cases:[{id:'job',name:'Ben',area:'Chelsea',facts:{name:'Ben',area:'Chelsea'},calls:[original]}],inbox:[]};
+  const call={...original,id:'CA'+'b'.repeat(32),returnOf:original.id};
+  recordCall(w,{type:'incoming-call',call});
+  recordCall(w,{type:'file-call',call,facts:{visit:'Thursday at four'}});
+  assert.equal(w.cases.length,1);
+  assert.equal(w.cases[0].calls[1].callerId,original.callerId);
+  assert.equal(w.cases[0].calls[1].returnOf,original.id);
+  assert.equal(w.cases[0].facts.visit,'Thursday at four');
+});
+
+test('callbacks keep separate transcripts even if the original intake finishes filing last',()=>{
+  const w={};
+  const received={...sample(),source:'twilio',id:'CA'+'1'.repeat(32)};
+  const returned={...received,id:'CA'+'2'.repeat(32),returnOf:received.id,at:'2026-11-27T19:15:00Z'};
+  for (const call of [received,returned]) recordCall(w,{type:'incoming-call',call});
+  const callbackOp={type:'file-call',call:returned,facts:{visit:'Thursday at four'},
+    transcript:'Technician: Does four work?\nCustomer: Yes, four works.'};
+  recordCall(w,callbackOp);
+  const folder=w.cases[0];
+  const firstOp={type:'file-call',call:received,facts:{name:'Jamie',visit:'Thursday at three'},
+    transcript:'Customer: Please call +12125550142.'};
+  recordCall(w,firstOp);
+  recordCall(w,callbackOp);
+  assert.equal(w.cases.length,1);
+  assert.equal(folder.facts.name,'Jamie');
+  assert.equal(folder.facts.visit,'Thursday at four');
+  assert.equal(folder.calls.length,2);
+  assert.equal(folder.calls.find(c=>c.id===received.id).transcript,'Customer: Please call 212•••••••.');
+  assert.equal(folder.calls.find(c=>c.id===returned.id).transcript,callbackOp.transcript);
+  const noFields={...returned,id:'CA'+'3'.repeat(32)};
+  recordCall(w,{type:'incoming-call',call:noFields});
+  recordCall(w,{type:'file-call',call:noFields,facts:{},transcript:'Customer: Thank you for calling.'});
+  assert.equal(folder.calls.length,3);
+  assert.equal(folder.calls.at(-1).transcript,'Customer: Thank you for calling.');
+});
+
+test('late transcript autosaves preserve newer drafts and cannot replace filed history',()=>{
+  const w={};
+  const call={...sample(),source:'twilio',id:'CA'+'e'.repeat(32)};
+  const progress = transcript=>recordCall(w,{type:'call-progress',call,transcript});
+  progress('Customer: Hello. My number is +12125550142.');
+  progress('Customer: Hello.');
+  assert.match(w.inbox[0].transcript,/212•••••••/);
+  recordCall(w,{type:'file-call',call,facts:{},incomplete:true});
+  progress('Unexpected late draft.');
+  assert.equal(w.inbox.length,0);
+  assert.equal(w.cases[0].calls[0].incomplete,true);
+  assert.match(w.cases[0].calls[0].transcript,/Hello/);
+});

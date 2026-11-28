@@ -35,22 +35,33 @@ export async function liveIntake(files, signal, { ready, transcribe, extract, he
   let recognized = 0;
   let processed = 0;
   let ended = false;
-  const notify = () => progress({received, processed, ended});
+  const notify = () => progress({received, recognized, processed, ended});
   let resolve, reject;
   const finished = new Promise((ok, fail) => { resolve = ok; reject = fail; });
   finished.catch(() => {}); // A cancellation can occur during setup.
   const abort = () => reject(signal.reason);
-  const finishInput = () => capture?.port.postMessage('finish');
+  const captures = [];
+  const turns = [];
+  let finishedTracks = 0;
+  const finishInput = () => captures.forEach(node => node.port.postMessage('finish'));
   signal.addEventListener('abort', abort, {once: true});
   try {
     await context.resume();
     await context.audioWorklet.addModule(moduleUrl);
     signal.throwIfAborted();
-    capture = new AudioWorkletNode(context, 'folio-speech', {channelCount: 1, channelCountMode: 'explicit'});
-    capture.connect(context.destination); // The processor outputs silence, including for microphone input.
-    capture.port.onmessage = ({data}) => {
+    function createCapture(speaker) {
+      const node = new AudioWorkletNode(context, 'folio-speech', {
+        channelCount:1, channelCountMode:'explicit', processorOptions:{turnTaking:!!speaker},
+      });
+      captures.push(node);
+      node.connect(context.destination);
+      node.port.onmessage = ({data}) => handleSegment(data,speaker);
+      return node;
+    }
+    function handleSegment(data,speaker) {
       if (stopped || signal.aborted) return;
       if (data.end) {
+        if (++finishedTracks < captures.length) return;
         ended = true;
         notify();
         recognition.then(() => extraction).then(resolve, reject);
@@ -63,14 +74,20 @@ export async function liveIntake(files, signal, { ready, transcribe, extract, he
         const text = await transcribe(wav(data.pcm, context.sampleRate));
         if (stopped || signal.aborted) return;
         const revision = ++recognized;
+        notify();
         if (text) {
-          history += (history ? '\n' : '') + text;
-          heard(history);
+          turns.push({speaker,text,frame:data.startFrame});
+          if (speaker) turns.sort((a,b)=>a.frame-b.frame);
+          history = turns.map(turn => (turn.speaker ? turn.speaker + ': ' : '') + turn.text).join('\n');
+          heard(history, turns.slice());
         }
         const snapshot = history;
         extraction = extraction.then(async () => {
           // When inference falls behind speech, the newest transcript includes the skipped updates.
           if (stopped || signal.aborted || revision < recognized) return;
+          // After hangup, give the remaining audio priority and extract the final transcript once.
+          if (ended && revision < received) return;
+          if (phone && received - revision > 1) return;
           if (snapshot) {
             const facts = await extract(snapshot);
             if (stopped || signal.aborted) return;
@@ -82,23 +99,30 @@ export async function liveIntake(files, signal, { ready, transcribe, extract, he
         extraction.catch(reject);
       });
       recognition.catch(reject);
-    };
+    }
+    capture = createCapture(phone ? 'Technician' : null);
     if (phone) {
+      const channels = {local:capture, remote:createCapture('Customer')};
       const sources = new Map();
-      const unsubscribe = phone.subscribe(({local, remote}) => {
-        const streams = new Set([local, remote].filter(s => s?.getAudioTracks().length));
-        for (const [s, node] of sources) {
-          if (!streams.has(s)) { node.disconnect(); sources.delete(s); }
-        }
-        for (const s of streams) {
-          if (sources.has(s)) continue;
-          const node = context.createMediaStreamSource(s);
-          node.connect(capture);
-          sources.set(s, node);
+      const unsubscribe = phone.subscribe(streams => {
+        for (const side of Object.keys(channels)) {
+          const stream = streams[side];
+          const previous = sources.get(side);
+          if (stream === previous?.stream) continue;
+          if (previous) {
+            previous.node.disconnect();
+            channels[side].port.postMessage('flush');
+          }
+          sources.delete(side);
+          if (stream?.getAudioTracks().length) {
+            const node = context.createMediaStreamSource(stream);
+            node.connect(channels[side]);
+            sources.set(side,{stream,node});
+          }
         }
       });
       const end = () => {
-        for (const node of sources.values()) node.disconnect();
+        for (const {node} of sources.values()) node.disconnect();
         sources.clear();
         unsubscribe();
         finishInput();
@@ -107,7 +131,7 @@ export async function liveIntake(files, signal, { ready, transcribe, extract, he
       detachPhone = () => {
         phone.ended.removeEventListener('abort',end);
         unsubscribe();
-        for (const node of sources.values()) node.disconnect();
+        for (const {node} of sources.values()) node.disconnect();
       };
       if (phone.ended.aborted) end();
     } else if (files.length) {
@@ -148,7 +172,7 @@ export async function liveIntake(files, signal, { ready, transcribe, extract, he
     detachPhone?.();
     signal.removeEventListener('abort', abort);
     stream?.getTracks().forEach(track => track.stop());
-    capture?.port.close();
+    for (const node of captures) node.port.close();
     await context.close();
     URL.revokeObjectURL(moduleUrl);
   }

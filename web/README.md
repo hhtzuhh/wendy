@@ -63,3 +63,18 @@ voiceAudio.addEventListener('change', event => onStreamsChanged(event.detail));
 ```
 
 Use the live tracks without stopping them; the SDK owns their lifecycle. Human pickup publishes the tracks for the employee workflow. AI pickup runs recognition through the private receptionist node. [Voice SDK audio methods](https://www.twilio.com/docs/voice/sdks/javascript/twiliocall) · [Voice access tokens](https://www.twilio.com/docs/iam/access-tokens)
+
+## Return a customer call
+
+In **Call intake → Phone call**, go available, choose a masked **Received call**, and click **Call back**. Answer the mobile phone and talk using the computer microphone. The server uses the original Twilio client leg to look up the incoming call to this business line. Caller numbers stay masked in workspace history. Twilio must still have the original call record. Both inbound human calls and callbacks transcribe the technician and customer on separate local audio channels. Expand **Conversation** to inspect the transcript.
+
+
+For solo testing during a human call, select **Business · computer mic** or **Customer · phone mic** before speaking each part. The desk transcribes only the selected speaker and silences call playback on both devices. Choose **Two-way call** to resume the regular conversation.
+
+## Put a filed visit on Calendar and Maps
+
+1. Enable Google Calendar API in your Google Cloud project. Configure the Google Auth Platform consent screen and add your demo account as a test user if the app is in testing. Create a Web application OAuth client and register the exact desk origin under Authorized JavaScript origins (for example, `http://127.0.0.1:8788`). Set `GOOGLE_CALENDAR_CLIENT_ID` to its client ID in the private environment file. The browser obtains a short-lived Calendar token when you save.
+2. To show an inline map, enable Maps Embed API in a billing-enabled project. Set `GOOGLE_MAPS_EMBED_KEY` to a browser key restricted to Maps Embed API and the desk's HTTP referrer. Restart the desk after setting these variables. With no embed key, **Open in Google Maps** opens the same address on a map.
+3. Open a filed case in **Call intake → Case folders → Site visit**. With a street address, the map uses the address and job area. When the call contains an agreed visit, on-device Gemini proposes a start relative to the originating call in the desk's local time zone. Review or fill in the start and choose **Save one-hour visit to Calendar**. Authorize the intended Google account. Open **View saved event** to verify the visit in its primary calendar. Change the start and save again with the same account to move the same event. Each case manages one site visit per calendar.
+
+The Calendar event contains a generic title, start, end and location. Maps receives the location. Neither integration receives the transcript, phone number or customer name field. [Calendar OAuth](https://developers.google.com/identity/oauth2/web/guides/use-token-model) · [Maps Embed setup](https://developers.google.com/maps/documentation/embed/get-started)

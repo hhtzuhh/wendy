@@ -4,8 +4,10 @@ import {liveIntake} from './live-intake.mjs';
 import {transcribeSegment, extractCase, caseModel} from './call-inference.mjs';
 import {fields, stages} from './case-fields.mjs';
 
-export function PhoneIntake({workspaceKey, onFiled}) {
+export function PhoneIntake({workspaceKey, folders, onOpenCase, onFiled}) {
   const frame = useRef(null);
+  const cases = useRef();
+  cases.current = {folders, onOpenCase};
   const filed = useRef(onFiled);
   filed.current = onFiled;
   const [height, setHeight] = useState(250);
@@ -21,38 +23,84 @@ export function PhoneIntake({workspaceKey, onFiled}) {
       visibleCall = id;
       const control = new AbortController();
       running.add(control);
-      let facts = {}, model;
+      const original = phone.metadata.returnOf;
+      const folder = original && cases.current.folders.find(f => f.calls.some(c => c.id === original || c.returnOf === original));
+      if (folder) cases.current.onOpenCase(folder.id);
+      const previous = folder?.facts || {};
+      let facts = {}, transcript = '', model, extractionError, fieldTimeout = false;
+      let checkpoint = Promise.resolve();
+      let incomplete = false;
       const update = patch => {
         if (visibleCall === id && !control.signal.aborted) setDraft(prev => ({...prev,...patch}));
       };
-      setDraft({callId:id,mode:'human',phone:number,facts:{},deferred:[],changed:[],localStatus:'Listening on this device…'});
+      setDraft({callId:id,mode:'human',phone:number,facts:previous,deferred:[],changed:[],localStatus:'Listening on this device…'});
       setDialogue([]);
       try {
         await liveIntake([],control.signal,{
           phone, ready() {},
-          transcribe: blob => transcribeSegment(blob,control.signal),
-          extract: async text => {
-            model ??= await caseModel();
-            return extractCase(text,model);
+          transcribe: async blob => {
+            const slow = setTimeout(() => update({slow:true}), 30000);
+            try { return await transcribeSegment(blob,control.signal); }
+            finally { clearTimeout(slow); update({slow:false}); }
           },
-          heard: text => { if (visibleCall === id) setDialogue(text.split('\n').map(line=>['Call transcript',maskPhoneText(line)])); },
+          extract: async text => {
+            try {
+              if (fieldTimeout) return facts;
+              const deadline = AbortSignal.timeout(90000);
+              let fail;
+              const limit = new Promise((_,reject) => {
+                fail = () => { fieldTimeout = true; reject(Error('Field extraction timed out.')); };
+                deadline.addEventListener('abort',fail,{once:true});
+              });
+              const inference = async () => {
+                model ??= await caseModel();
+                deadline.throwIfAborted();
+                return extractCase(text,model);
+              };
+              let latest;
+              try { latest = await Promise.race([inference(),limit]); }
+              finally { deadline.removeEventListener('abort',fail); }
+              extractionError = null;
+              return latest;
+            } catch (error) {
+              extractionError = error.message;
+              return facts;
+            }
+          },
+          heard: (text,turns) => {
+            transcript = maskPhoneText(text);
+            const snapshot = transcript;
+            checkpoint = checkpoint.then(() => {
+              if (snapshot === transcript) return phone.checkpoint(snapshot);
+            }).catch(() => { update({checkpointError:true}); });
+            if (visibleCall !== id) return;
+            setDialogue(turns.map(turn=>[turn.speaker,maskPhoneText(turn.text)]));
+          },
           draft: next => {
             const changed = Object.keys(next).filter(key=>facts[key] !== next[key]);
             facts = next;
-            update({facts,changed,localStatus:'Updated on this device · Gemini Nano'});
+            const combined = {...previous,...facts};
+            for (const key of ['name','area']) if (previous[key]) combined[key] = previous[key];
+            update({facts:combined,changed,localStatus:'Updated on this device · Gemini Nano'});
           },
-          progress: ({received,processed,ended}) => {
-            update({localStatus:(ended ? 'Finishing on this device' : 'On-device processing') + ' · ' + processed + '/' + received + ' segments'});
+          progress: ({received,recognized,processed,ended}) => {
+            let status = (ended ? 'Call ended' : 'Listening on this device') +
+              ' · Transcribed ' + recognized + ' of ' + received + ' segments';
+            if (recognized > processed) status += ended && recognized === received
+              ? ' · Updating final intake fields…' : ' · Intake fields through segment ' + processed;
+            if (extractionError) status += ' · Field extraction: ' + extractionError;
+            update({ended,localStatus:status});
           },
         });
-        update({ended:true, localStatus:'Processed on this device · Gemini Nano'});
+        update({ended:true, localStatus:extractionError ? 'Transcript retained. Field extraction: ' + extractionError : 'Processed on this device · Saving to call history…'});
       } catch (error) {
+        incomplete = true;
         update({ended:phone.ended.aborted, localStatus:'Local intake: ' + error.message});
       } finally {
         running.delete(control);
-        if (!control.signal.aborted && Object.keys(facts).length) {
-          if (phone.ended.aborted) await phone.save(facts);
-          else phone.ended.addEventListener('abort',()=>phone.save(facts),{once:true});
+        if (!control.signal.aborted) {
+          if (phone.ended.aborted) await phone.save(facts,transcript,incomplete);
+          else phone.ended.addEventListener('abort',()=>phone.save(facts,transcript,incomplete),{once:true});
         }
       }
     }
@@ -76,7 +124,7 @@ export function PhoneIntake({workspaceKey, onFiled}) {
         setDraft(prev=>prev?.callId === data.callId ? {...prev,ended:true,next:null} : prev);
       }
       if (data.event === 'filed') {
-        setDraft(prev=>prev?.callId === data.callId ? {...prev,saved:true,next:null} : prev);
+        setDraft(prev=>prev?.callId === data.callId ? {...prev,saved:true,next:null,localStatus:prev.localStatus?.includes('Saving to call history') ? 'Saved to call history.' : prev.localStatus} : prev);
         filed.current(data.workspace, data.caseId);
       }
     }
@@ -96,6 +144,8 @@ export function PhoneIntake({workspaceKey, onFiled}) {
       <section className="intake-card">
         <h2>{draft.saved ? 'Filed intake' : draft.ended ? 'Call ended' : 'Live intake form'}</h2>
         {draft.localStatus && <p role="status">{draft.localStatus}</p>}
+        {draft.slow && <p role="status">Still transcribing this segment on your device. Keep this tab open.</p>}
+        {draft.checkpointError && !draft.saved && <p role="alert">A transcript autosave failed. Keep the desk open until the call is filed.</p>}
         {draft.phone && <p>Caller ID · {draft.phone}</p>}
         {next && <p className="next-question">Asking about <b>{next[1]}</b></p>}
         <dl>{stages.flatMap(([stage,rows])=>rows.filter(([id])=>stage==='Intake' ||
@@ -104,11 +154,11 @@ export function PhoneIntake({workspaceKey, onFiled}) {
             <dt>{label}</dt><dd>{(id === 'callbackNumber' && draft.facts[id] ? maskedPhone(draft.facts[id]) || 'Number withheld' : maskPhoneText(draft.facts[id])) || (draft.deferred.includes(id) ? 'Follow up' : 'Awaiting answer')}</dd>
           </div>))}</dl>
       </section>
-      <section className="intake-card"><h2>Conversation</h2>
+      <details className="intake-card" open={draft.mode !== 'human' || undefined}><summary>Conversation</summary>
         <div role="log" className="phone-turns" ref={node=>{if(node) node.scrollTop=node.scrollHeight}}>
           {dialogue.map(([speaker,line],i)=><p key={i}><strong>{speaker}</strong><br/>{line}</p>)}
         </div>
-      </section>
+      </details>
     </div>}
   </div>;
 }

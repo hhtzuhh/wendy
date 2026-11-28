@@ -61,3 +61,17 @@ test('only an employee code can obtain a scoped, expiring Voice JWT', async t =>
   assert.equal(payload.exp - payload.iat, 3600);
   assert.equal((await fetch(base + '/.env')).status, 404);
 });
+
+test('an authorized return call resolves only the original inbound customer through Twilio', async t => {
+  const sid = 'CA'+'a'.repeat(32), parent = 'CA'+'b'.repeat(32);
+  const legs = {[sid]:{parentCallSid:parent,to:'client:desk'},[parent]:{direction:'inbound',to:cfg.number,from:form.From}};
+  const base = await listen(t,webhook(cfg,async id=>legs[id]));
+  const params = {AccountSid:cfg.account,From:'client:desk',ReturnCall:sid,To:'+12025550199'};
+  const path = '/twilio/voice/outgoing';
+  const xml = await (await post(base,path,params)).text();
+  assert.ok(xml.includes('<Number>'+form.From+'</Number>'));
+  assert.ok(xml.includes('callerId="'+cfg.number+'"'));
+  assert.ok(!xml.includes(params.To));
+  assert.match(await (await post(base,path,{...params,From:'client:office'})).text(),/<Reject/);
+  assert.match(await (await post(base,path,{...params,From:form.From})).text(),/<Reject/);
+});

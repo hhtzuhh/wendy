@@ -9,15 +9,29 @@ test('ring, accept, acquire two streams, hang up, reject and handle caller cance
     if (!elements.has(id)) elements.set(id, { value: '', querySelector: () => element(id + '-button') });
     return elements.get(id);
   };
-  let device;
+  let device, outbound, input, output;
+  globalThis.Option = class { constructor(text,value) { this.text=text; this.value=value; } };
+  t.after(()=>{delete globalThis.Option;});
+  element('return-list').replaceChildren = function(first) { this.value=first.value; };
   class Device extends EventEmitter {
+    audio = {addProcessor:async (processor,remote) => {
+      if (remote) output = processor; else input = processor;
+    }};
     constructor() { super(); device = this; }
+    async connect({params}) {
+      assert.deepEqual(params,{ReturnCall:'CA'+'a'.repeat(32)});
+      outbound = new Call();
+      outbound.parameters = {CallSid:'CA'+'b'.repeat(32)};
+      return outbound;
+    }
     async register() { this.emit('registered'); }
     destroy() { this.emit('unregistered'); }
     updateToken(token) { this.updated = token; }
   }
   class Call extends EventEmitter {
     parameters = {From:'+12025550101',CallSid:'CA'+'a'.repeat(32)};
+    mute(value) { this.muted = value; }
+    status() { return 'connecting'; }
     accept() { this.emit('accept'); }
     reject() { this.emit('reject'); }
     disconnect() { this.emit('disconnect'); }
@@ -38,7 +52,7 @@ test('ring, accept, acquire two streams, hang up, reject and handle caller cance
   t.after(()=>{if(previousLocation) Object.defineProperty(globalThis,'location',previousLocation); else delete globalThis.location;});
   const received=[];
   t.mock.method(globalThis, 'fetch', async (url,options) => {
-    if(url === '/api/workspace') { received.push(JSON.parse(options.body));return Response.json({}); }
+    if(url === '/api/workspace') { if (options.body) received.push(JSON.parse(options.body));return Response.json({}); }
     return Response.json({identity:'desk',token:'fixture-token'});
   });
   await import('../client/desk.mjs');
@@ -61,6 +75,32 @@ test('ring, accept, acquire two streams, hang up, reject and handle caller cance
   call.emit('audio');
   assert.deepEqual(getVoiceStreams(), {local:call.local,remote:call.remote});
   assert.deepEqual(pair,{local:call.local,remote:call.remote});
+  element('microphone').onclick();
+  assert.equal(call.muted,true);
+  assert.equal(element('local').textContent,'Muted');
+  assert.deepEqual(pair,{local:null,remote:call.remote});
+  element('microphone').onclick();
+  assert.equal(call.muted,false);
+  assert.deepEqual(pair,{local:call.local,remote:call.remote});
+  const track = {enabled:true};
+  const speakerTrack = {enabled:true,stop(){}};
+  const originalMic = {getAudioTracks:()=>[track],clone:()=>call.local};
+  await input.createProcessedStream(originalMic);
+  const playback = await output.createProcessedStream({clone:()=>({getAudioTracks:()=>[speakerTrack],getTracks:()=>[speakerTrack]})});
+  element('customer').onclick();
+  assert.equal(speakerTrack.enabled,false);
+  assert.equal(call.muted,true);
+  assert.deepEqual(pair,{local:null,remote:call.remote});
+  element('business').onclick();
+  assert.equal(call.muted,true);
+  assert.equal(speakerTrack.enabled,false);
+  assert.deepEqual(pair,{local:originalMic,remote:null});
+  assert.equal(track.enabled,true);
+  element('two-way').onclick();
+  assert.equal(call.muted,false);
+  assert.equal(speakerTrack.enabled,true);
+  assert.deepEqual(pair,{local:call.local,remote:call.remote});
+  await output.destroyProcessedStream(playback);
   element('end').onclick();
   assert.equal(observation.ended.aborted,true);
   detach();
@@ -72,12 +112,19 @@ test('ring, accept, acquire two streams, hang up, reject and handle caller cance
   device.emit('incoming',pending);
   pending.emit('cancel');
   assert.equal(element('accept').disabled, true);
+  element('microphone').onclick();
+  await element('return-call').onclick();
+  assert.equal(outbound.muted,true);
+  outbound.emit('accept');
+  assert.equal(element('call-status').textContent,'Connected to 202•••••••');
+  assert.equal(observation.metadata.returnOf,call.parameters.CallSid);
+  element('end').onclick();
   device.emit('tokenWillExpire');
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(device.updated,'fixture-token');
   element('offline').onclick();
   assert.equal(element('registration').textContent,'Offline');
-  assert.equal(received.length,1);
+  assert.equal(received.length,2);
   assert.equal(received[0].type,'incoming-call');
   assert.equal(received[0].call.id,call.parameters.CallSid);
   assert.equal(received[0].call.phone,call.parameters.From);
