@@ -76,17 +76,27 @@ function update(current, op) {
       const widgets = current.caseWidgets ??= [];
       const existing = widgets.find(item => item.id === widget.id);
       if (existing) {
+        if (existing.removed) throw Error('This widget has been removed.');
         if (existing.code !== widget.code || existing.title !== widget.title) throw Error('Widget ID already in use.');
         break;
       }
-      if (widgets.length >= 30) throw Error('This workspace has reached its widget limit.');
+      if (widgets.filter(item => !item.removed).length >= 30) throw Error('This workspace has reached its widget limit.');
       widgets.push({id: widget.id, title: widget.title, code: widget.code, placement: 'case'});
+      break;
+    }
+    case 'remove-tool': {
+      if (!valid(op.id, 80)) throw Error('Choose an installed tool.');
+      if (current.tools) current.tools = current.tools.filter(tool => tool.id !== op.id);
+      const widget = current.caseWidgets?.find(item => item.id === op.id);
+      if (widget) widget.removed = true;
       break;
     }
     case 'delete-widget-result':
     case 'save-widget-state': {
       const folder = current.cases?.find(item => item.id === op.caseId);
-      if (!folder || !current.caseWidgets?.some(widget => widget.id === op.widgetId))
+      const widget = current.caseWidgets?.find(item => item.id === op.widgetId);
+      if (op.type === 'delete-widget-result' && folder && !widget && !folder.widgetResults?.[op.widgetId]?.state) break;
+      if (!folder || !widget || (widget.removed && op.type === 'save-widget-state'))
         throw Error('Choose a filed case and an installed widget.');
       const records = folder.widgetResults ??= {};
       const previous = records[op.widgetId];
@@ -131,6 +141,15 @@ function update(current, op) {
       break;
     default:
       throw new Error('Unknown action.');
+  }
+  if (current.caseWidgets && ['remove-tool', 'delete-case', 'delete-widget-result'].includes(op.type)) {
+    // Older case records need the original renderer until their last saved result is deleted.
+    current.caseWidgets = current.caseWidgets.filter(widget => {
+      if (!widget.removed) return true;
+      const results = (current.cases || []).map(folder => folder.widgetResults?.[widget.id]).filter(record => record?.state);
+      if (results.every(record => record.summary)) delete widget.code;
+      return results.length > 0;
+    });
   }
   return current;
 }

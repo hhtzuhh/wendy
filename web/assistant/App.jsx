@@ -101,7 +101,7 @@ function App() {
     version = useRef(0);
   const data = session?.data,
     key = session?.key;
-  const tools = useMemo(() => [...(data?.tools || []), ...(data?.caseWidgets || [])], [data]);
+  const tools = useMemo(() => [...(data?.tools || []), ...(data?.caseWidgets || []).filter(widget => !widget.removed)], [data]);
   const folder = data?.cases?.find(c => c.id === activeCase) || data?.cases?.at(-1);
   function saved(updated) {
     version.current++;

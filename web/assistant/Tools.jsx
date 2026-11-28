@@ -73,6 +73,14 @@ export function ToolLibrary({tools, workspaceKey, onSaved, onLaunch, seed, templ
     } catch (err) {setError(err.message);}
     finally {setBusy('');}
   }
+  async function removeTool(tool) {
+    if (!window.confirm(`Delete “${tool.title}” from My tools and the Dock?`)) return;
+    setBusy('remove'); setError('');
+    try {
+      onSaved(await request(workspaceKey, {type:'remove-tool', id:tool.id}));
+    } catch (err) {setError(err.message);}
+    finally {setBusy('');}
+  }
   return <section className="tool-library">
     <form className="composer" onSubmit={generate}>
       <div className="modebar" aria-label="Tool data source">
@@ -98,9 +106,13 @@ export function ToolLibrary({tools, workspaceKey, onSaved, onLaunch, seed, templ
       <button className="solid" disabled={status !== '' || !!busy} onClick={install}>{busy === 'install' ? 'Adding…' : 'Add to Dock'}</button>
     </article>}
     <div className="section-head"><h2>Installed tools</h2><span>{tools.length} installed</span></div>
-    {tools.map(tool => <button className="tool-row" key={tool.id} onClick={() => onLaunch(tool.id)}>
-      <span className="dock-glyph">{shortName(tool.title)}</span><strong>{tool.title}</strong><small>{scopeLabel(tool)}</small><ChevronRight/>
-    </button>)}
+    {tools.map(tool => <div className="installed-tool" key={tool.id}>
+      <button className="tool-row" onClick={() => onLaunch(tool.id)}>
+        <span className="dock-glyph">{shortName(tool.title)}</span><strong>{tool.title}</strong><small>{scopeLabel(tool)}</small><ChevronRight/>
+      </button>
+      <button type="button" className="text-btn" disabled={!!busy}
+        aria-label={'Delete ' + tool.title} onClick={() => removeTool(tool)}>Delete</button>
+    </div>)}
     {!tools.length && <p className="intro">Tools you add appear in the Dock.</p>}
   </section>;
 }

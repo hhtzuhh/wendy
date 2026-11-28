@@ -49,6 +49,11 @@ test('two clients see the same published tool and selection, with independent wo
   assert.equal(state.notes.length, 4);
   assert.equal(state.tools[0].title, 'Quote totals');
   assert.equal(state.selection, 'express');
+  const removeTool = {type:'remove-tool',id:state.tools[0].id};
+  assert.equal((await call(key, removeTool)).status,200);
+  const afterRemoval = await (await call(key, removeTool)).json();
+  assert.deepEqual(afterRemoval.tools,[]);
+  assert.equal(afterRemoval.selection,'express');
   assert.equal((await call(key, { type: 'select', id: 'bogus' })).status, 400);
   assert.equal((await call(other)).status, 404);
   const blank = await (
@@ -129,6 +134,19 @@ test('installed widgets share code and keep independent, revision-checked case r
   assert.equal((await request({...save,revision:1})).status,400);
   assert.equal((await request({...save,revision:2})).status,200);
   assert.equal((await request(remove)).status,400);
+  const uninstall = {type:'remove-tool',id:widget.id};
+  const otherWidget = {...widget,id:randomUUID()};
+  await request({type:'install-case-widget',widget:otherWidget});
+  await request(uninstall);
+  const afterUninstall = await (await request(uninstall)).json();
+  assert.deepEqual(afterUninstall.caseWidgets.filter(item => !item.removed).map(item => item.id),[otherWidget.id]);
+  assert.equal(afterUninstall.cases[0].widgetResults[widget.id].summary,'12 person-hours');
+  assert.equal(afterUninstall.caseWidgets.find(item => item.id === widget.id).code,widget.code);
+  assert.equal((await request({...save,revision:3})).status,400);
+  const afterLegacyDeletion = await (await request({...remove,caseId:b.id})).json();
+  assert.equal(afterLegacyDeletion.caseWidgets.find(item => item.id === widget.id).code,undefined);
+  const afterLastResult = await (await request({...remove,revision:3})).json();
+  assert.deepEqual(afterLastResult.caseWidgets.map(item => item.id),[otherWidget.id]);
 });
 
 test('caller identity survives filing and legacy reads without exposing the original number', async t => {

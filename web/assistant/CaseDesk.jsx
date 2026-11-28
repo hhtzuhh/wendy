@@ -29,7 +29,7 @@ function LegacyWidgetResult({widget, folder, template, record}) {
   return <>
     <span hidden><ToolFrame tool={widget} context={context} initialState={record.state}
       onPreview={setSummary} onStatus={setError}/></span>
-    {error || summary === '' ? 'Open the widget to review the saved values.' : summary ?? 'Loading saved result…'}
+    {error || summary === '' ? JSON.stringify(record.state, null, 2) : summary ?? 'Loading saved result…'}
   </>;
 }
 
