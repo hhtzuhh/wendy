@@ -83,16 +83,25 @@ function update(current, op) {
       widgets.push({id: widget.id, title: widget.title, code: widget.code, placement: 'case'});
       break;
     }
+    case 'delete-widget-result':
     case 'save-widget-state': {
       const folder = current.cases?.find(item => item.id === op.caseId);
       if (!folder || !current.caseWidgets?.some(widget => widget.id === op.widgetId))
         throw Error('Choose a filed case and an installed widget.');
+      const records = folder.widgetResults ??= {};
+      const previous = records[op.widgetId];
+      if (op.type === 'delete-widget-result') {
+        if (!previous?.state) break;
+        if (previous.revision !== op.revision)
+          throw Error('This result changed. Refresh the case and review it before deleting.');
+        // Keep the revision so a delayed request cannot overwrite a later result.
+        records[op.widgetId] = {revision: previous.revision + 1};
+        break;
+      }
       if (!op.state || typeof op.state !== 'object' || Array.isArray(op.state) ||
           JSON.stringify(op.state).length > 16000) throw Error('Widget results must fit in a 16 KB JSON object.');
       if (op.summary !== undefined && (typeof op.summary !== 'string' || op.summary.length > 4000))
         throw Error('The widget summary must fit in 4,000 characters.');
-      const records = folder.widgetResults ??= {};
-      const previous = records[op.widgetId];
       if ((previous?.revision || 0) !== op.revision) {
         if (previous && JSON.stringify(previous.state) === JSON.stringify(op.state) &&
             (op.summary === undefined || previous.summary === op.summary)) break;

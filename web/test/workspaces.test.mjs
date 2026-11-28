@@ -120,6 +120,15 @@ test('installed widgets share code and keep independent, revision-checked case r
   const final = await (await request()).json();
   assert.deepEqual(final.cases.map(c => c.widgetResults[widget.id]),[
     {state:{hours:3},revision:1,summary:'12 person-hours'},{state:{hours:7},revision:1}]);
+  const remove = {type:'delete-widget-result',caseId:a.id,widgetId:widget.id,revision:1};
+  assert.equal((await request(remove)).status,200);
+  const deleted = await (await request(remove)).json();
+  assert.deepEqual(deleted.cases[0].widgetResults[widget.id],{revision:2});
+  assert.deepEqual(deleted.cases[1].widgetResults,final.cases[1].widgetResults);
+  assert.deepEqual(deleted.caseWidgets,final.caseWidgets);
+  assert.equal((await request({...save,revision:1})).status,400);
+  assert.equal((await request({...save,revision:2})).status,200);
+  assert.equal((await request(remove)).status,400);
 });
 
 test('caller identity survives filing and legacy reads without exposing the original number', async t => {

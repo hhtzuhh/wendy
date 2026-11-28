@@ -33,7 +33,7 @@ function InstalledWidget({widget, folder, template, workspaceKey, onSaved}) {
       <button className="share" disabled={!pending || busy || !!frameError} onClick={save}>
         {busy ? 'Saving…' : 'Save to this case'}
       </button>
-      <small role="status">{frameError || message || (pending ? 'Unsaved changes' : record ? 'Saved to this case' : '')}</small>
+      <small role="status">{frameError || message || (pending ? 'Unsaved changes' : record?.state ? 'Saved to this case' : '')}</small>
     </div>
   </article>;
 }

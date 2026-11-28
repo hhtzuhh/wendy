@@ -27,20 +27,20 @@ function LegacyWidgetResult({widget, folder, template, record}) {
   const [error, setError] = useState('');
   const context = React.useMemo(() => caseWidgetContext(folder, template), [folder, template]);
   return <>
-    <div hidden><ToolFrame tool={widget} context={context} initialState={record.state}
-      onPreview={setSummary} onStatus={setError}/></div>
+    <span hidden><ToolFrame tool={widget} context={context} initialState={record.state}
+      onPreview={setSummary} onStatus={setError}/></span>
     {error || summary === '' ? 'Open the widget to review the saved values.' : summary ?? 'Loading saved result…'}
   </>;
 }
 
-function CaseFolder({ folder, inbox, working, save, onDelete, template, widgets }) {
+function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, template, widgets }) {
   const [editing, setEditing] = useState(null);
   const [value, setValue] = useState('');
   const lastCallerId = folder.calls.filter(call => call.source === 'twilio' && call.phone).at(-1)?.phone;
   const facts = {callbackNumber:lastCallerId, ...folder.facts};
   const rows = templateRows(template);
   const fields = recordRows(template);
-  const savedWidgets = widgets.filter(widget => folder.widgetResults?.[widget.id]);
+  const savedWidgets = widgets.filter(widget => folder.widgetResults?.[widget.id]?.state);
   const visible = new Set(rows.map(([id]) => id));
   const previous = fields.filter(([id]) => !visible.has(id) && facts[id]);
   const [showVisit, setShowVisit] = useState(false);
@@ -108,10 +108,10 @@ function CaseFolder({ folder, inbox, working, save, onDelete, template, widgets 
             {folder.calls.length === 1 ? '' : 's'}
           </small>
         </div>
+        <button className="share" disabled={working} onClick={onDelete}>
+          Delete case
+        </button>
       </header>
-      <button className="share" disabled={working} onClick={onDelete}>
-        Delete case
-      </button>
       <dl className="work-order-fields">
         {rows.map(renderField)}
       </dl>
@@ -119,9 +119,13 @@ function CaseFolder({ folder, inbox, working, save, onDelete, template, widgets 
         <h3>Saved widget results</h3>
         <dl className="work-order-fields widget-results">{savedWidgets.map(widget => {
           const record = folder.widgetResults[widget.id];
-          return <div key={widget.id}><dt>{widget.title}</dt><dd>{record.summary ||
+          return <div key={widget.id}><dt>{widget.title}</dt><dd><span>{record.summary ||
             <LegacyWidgetResult key={folder.id + ':' + record.revision} widget={widget}
-              folder={folder} template={template} record={record}/>}</dd></div>;
+              folder={folder} template={template} record={record}/>}</span>
+            <button type="button" className="text-btn delete-result" disabled={working}
+              aria-label={'Delete saved result for ' + widget.title}
+              onClick={() => onDeleteResult(widget.id, record.revision)}>Delete</button>
+          </dd></div>;
         })}</dl>
       </section>}
       {!!previous.length && <details><summary>Additional recorded details ({previous.length})</summary>
@@ -259,6 +263,15 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
     }
   }
   const currentFolder = folders.find((f) => f.id === active) || folders.at(-1);
+  function deleteResult(widgetId, revision) {
+    run(async signal => {
+      const updated = await request(workspaceKey, {
+        type: 'delete-widget-result', caseId: currentFolder.id, widgetId, revision,
+      });
+      signal.throwIfAborted();
+      onSaved(updated);
+    });
+  }
   function deleteCase() {
     const { id, name, area } = currentFolder;
     if (!window.confirm(`Delete the case for ${name} · ${area} and its filed call history? This cannot be undone.`)) return;
@@ -637,6 +650,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
           </select>
         </label>
       )}
+      {phoneOnly && error && <p role="alert" className="alert">{error}</p>}
       {currentFolder ? (
         <CaseFolder
           key={currentFolder.id}
@@ -645,6 +659,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
           widgets={data.caseWidgets || []}
           inbox={inbox}
           onDelete={deleteCase}
+          onDeleteResult={deleteResult}
           save={confirmItem}
           working={working}
         />

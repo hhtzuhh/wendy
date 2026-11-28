@@ -52,6 +52,8 @@
 .inputs .share {
   margin-left: 0;
 }
+.folder-sheet > header > div { min-width: 0; overflow-wrap: anywhere; }
+.folder-sheet > header > button, .folder-sheet > header > svg { flex-shrink: 0; }
 .case-desk audio {
   width: 100%;
   margin: 6px 0;
@@ -165,4 +167,5 @@
 .work-order-fields {margin-top:14px;}
 .work-order-fields > div {display:grid; grid-template-columns:minmax(100px, 32%) 1fr; gap:12px;}
 
-.widget-results dd { white-space: pre-line; overflow-wrap: anywhere; }
+.widget-results dd { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; white-space: pre-line; overflow-wrap: anywhere; }
+.widget-results .delete-result { flex-shrink: 0; padding: 3px 6px; font-size: .8rem; }
