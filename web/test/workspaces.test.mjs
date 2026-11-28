@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
+import {hoursExample, caseWidgetContext} from '../assistant/case-widget.mjs';
 import { workspaceRequest } from '../workspaces.mjs';
 
 test('two clients see the same published tool and selection, with independent workspaces and concurrent notes', async (t) => {
@@ -55,6 +56,45 @@ test('two clients see the same published tool and selection, with independent wo
   ).json();
   assert.deepEqual(blank.notes, []);
   assert.equal(blank.job, null);
+});
+
+test('installed widgets share code and keep independent, revision-checked case results', async t => {
+  const dir = await mkdtemp(join(tmpdir(),'folio-case-widgets-'));
+  const prior = process.env.WORKSPACE_DATA_DIR;
+  process.env.WORKSPACE_DATA_DIR = dir;
+  t.after(async () => {
+    if (prior === undefined) delete process.env.WORKSPACE_DATA_DIR;
+    else process.env.WORKSPACE_DATA_DIR = prior;
+    await rm(dir,{recursive:true,force:true});
+  });
+  const server = http.createServer(workspaceRequest).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const token = randomUUID().replaceAll('-','');
+  const request = op => fetch('http://127.0.0.1:'+server.address().port, {
+    method:op ? 'POST' : 'GET', headers:{Authorization:'Bearer '+token}, body:op && JSON.stringify(op)
+  });
+  await request({type:'create',title:'Widget tests'});
+  for (const name of ['Morgan','Alex']) {
+    await request({type:'file-call',call:{source:'simulation',id:'sim-'+randomUUID(),at:new Date().toISOString()},
+      facts:{name,area:'Manhattan'},followUp:['address','move']});
+  }
+  const widget = {...hoursExample, id:randomUUID()};
+  const install = {type:'install-case-widget',widget};
+  await request(install);
+  const workspace = await (await request(install)).json();
+  assert.equal(workspace.caseWidgets.length,1);
+  const [a,b] = workspace.cases;
+  assert.equal(caseWidgetContext(a).followUp.length,2);
+  const save = {type:'save-widget-state',caseId:a.id,widgetId:widget.id,state:{hours:3},revision:0};
+  assert.equal((await request(save)).status,200);
+  assert.equal((await request(save)).status,200);
+  assert.equal((await request({...save,state:{hours:8}})).status,400);
+  assert.equal((await request({...save,widgetId:randomUUID()})).status,400);
+  assert.equal((await request({...save,caseId:b.id,state:{hours:7}})).status,200);
+  const final = await (await request()).json();
+  assert.deepEqual(final.cases.map(c => c.widgetResults[widget.id]),[
+    {state:{hours:3},revision:1},{state:{hours:7},revision:1}]);
 });
 
 test('caller identity survives filing and legacy reads without exposing the original number', async t => {

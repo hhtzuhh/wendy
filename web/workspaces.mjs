@@ -54,6 +54,36 @@ function update(current, op) {
         text: op.text.trim(),
       });
       break;
+    case 'install-case-widget': {
+      const widget = op.widget;
+      if (!valid(widget?.title, 80) || !valid(widget.code, 32000) ||
+          !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(widget.id))
+        throw Error('Invalid case widget.');
+      const widgets = current.caseWidgets ??= [];
+      const existing = widgets.find(item => item.id === widget.id);
+      if (existing) {
+        if (existing.code !== widget.code || existing.title !== widget.title) throw Error('Widget ID already in use.');
+        break;
+      }
+      if (widgets.length >= 30) throw Error('This workspace has reached its widget limit.');
+      widgets.push({id: widget.id, title: widget.title, code: widget.code, placement: 'case'});
+      break;
+    }
+    case 'save-widget-state': {
+      const folder = current.cases?.find(item => item.id === op.caseId);
+      if (!folder || !current.caseWidgets?.some(widget => widget.id === op.widgetId))
+        throw Error('Choose a filed case and an installed widget.');
+      if (!op.state || typeof op.state !== 'object' || Array.isArray(op.state) ||
+          JSON.stringify(op.state).length > 16000) throw Error('Widget results must fit in a 16 KB JSON object.');
+      const records = folder.widgetResults ??= {};
+      const previous = records[op.widgetId];
+      if ((previous?.revision || 0) !== op.revision) {
+        if (previous && JSON.stringify(previous.state) === JSON.stringify(op.state)) break;
+        throw Error('This result changed in another window. Reopen the case to use its saved result.');
+      }
+      records[op.widgetId] = {revision: op.revision + 1, state: op.state};
+      break;
+    }
     case 'publish':
       if (
         !valid(op.tool?.title, 80) ||

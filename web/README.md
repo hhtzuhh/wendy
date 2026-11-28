@@ -78,3 +78,9 @@ For solo testing during a human call, select **Business · computer mic** or **C
 3. Open a filed case in **Call intake → Case folders → Site visit**. With a street address, the map uses the address and job area. When the call contains an agreed visit, on-device Gemini proposes a start relative to the originating call in the desk's local time zone. Review or fill in the start and choose **Save one-hour visit to Calendar**. Authorize the intended Google account. Open **View saved event** to verify the visit in its primary calendar. Change the start and save again with the same account to move the same event. Each case manages one site visit per calendar.
 
 The Calendar event contains a generic title, start, end and location. Maps receives the location. Neither integration receives the transcript, phone number or customer name field. [Calendar OAuth](https://developers.google.com/identity/oauth2/web/guides/use-token-model) · [Maps Embed setup](https://developers.google.com/maps/documentation/embed/get-started)
+
+## Build a widget for case pages
+
+Open **Case folders**, select a filed case, and click **Add widget**. Describe a tool and choose **Generate with Gemini**, or use **Try crew-hours example** to preview a bundled example without a model request. Generation sends your prompt, the available case fields, and a fictional case to the cloud. Only include generic instructions in your prompt. The preview uses the fictional case. Choose **Add to case pages** to use the widget with each actual case in this workspace.
+
+Try “Build a callback checklist using the open follow-up items and let me mark each item done.” Interact with the widget, then click **Save to this case**. Switch cases or reload to check saved results. Each case and widget has independent state.

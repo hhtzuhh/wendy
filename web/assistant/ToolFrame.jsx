@@ -70,6 +70,9 @@ function runFrame() {
         if (!root.textContent.trim() && !root.querySelector('input,button'))
           throw Error();
         state = data.state || {};
+        if (action && tool.placement === 'case') {
+          parent.postMessage({type:'widget-state', state}, '*');
+        }
         report('');
       } catch {
         fail('The tool returned an empty or invalid screen.');
@@ -80,7 +83,7 @@ function runFrame() {
   }
   window.addEventListener('message', (e) => {
     if (e.source !== parent || e.data?.type !== 'run') return;
-    if (tool?.code !== e.data.tool.code) state = {};
+    if (tool?.code !== e.data.tool.code) state = e.data.initialState || {};
     tool = e.data.tool;
     context = e.data.context;
     render();
@@ -120,10 +123,13 @@ function documentForTool() {
   );
 }
 
-export function ToolFrame({ tool, context, onSelect, onStatus }) {
+export function ToolFrame({ tool, context, onSelect, onStatus, initialState, onState }) {
   const frame = useRef(null);
   const [srcDoc] = useState(documentForTool);
   const [loaded, setLoaded] = useState(false);
+  const handlers = useRef();
+  handlers.current = {onState, onStatus, onSelect};
+  const startingState = useRef(initialState);
   useEffect(() => {
     if (!loaded) return;
     const receive = (event) => {
@@ -132,20 +138,21 @@ export function ToolFrame({ tool, context, onSelect, onStatus }) {
         event.origin !== 'null'
       )
         return;
-      if (event.data?.type === 'rendered') onStatus(event.data.error);
+      if (event.data?.type === 'rendered') handlers.current.onStatus(event.data.error);
+      if (event.data?.type === 'widget-state') handlers.current.onState?.(event.data.state);
       if (
         event.data?.type === 'select' &&
         context.job?.quotes.some((q) => q.id === event.data.id)
       )
-        onSelect(event.data.id);
+        handlers.current.onSelect?.(event.data.id);
     };
     window.addEventListener('message', receive);
     frame.current.contentWindow.postMessage(
-      { type: 'run', tool, context },
+      { type: 'run', tool, context, initialState: startingState.current },
       '*',
     );
     return () => window.removeEventListener('message', receive);
-  }, [tool, context, loaded, onSelect, onStatus]);
+  }, [tool, context, loaded]);
   return (
     <iframe
       ref={frame}

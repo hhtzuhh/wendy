@@ -1,3 +1,4 @@
+import {caseWidgetInstructions} from './case-widget.mjs';
 import { contextOf } from './sample.mjs';
 
 const sdkRoot = 'https://www.gstatic.com/firebasejs/13.4.0/';
@@ -83,7 +84,7 @@ const toolSchema = {
   properties: { title: { type: 'string' }, code: { type: 'string' } },
   required: ['title', 'code'],
 };
-export async function buildTool(request) {
+export async function buildTool(request, placement = 'workspace') {
   const { sdk, ai, cloud } = await client();
   const model = sdk.getGenerativeModel(ai, {
     mode: sdk.InferenceMode.ONLY_IN_CLOUD,
@@ -98,8 +99,8 @@ export async function buildTool(request) {
   const { response } = await model.generateContent(
     [
       'Write a new interactive administrative tool as executable JavaScript. Return an English title under 80 characters and code defining a synchronous function render(context, state, action, fields). No markdown fences, imports, DOM or network. The function returns {html: string, state: object}. Build actual behavior requested by the user. Use English UI.',
-      'context = {title, notes:[{id,title,text}], job:null | {budget:number,labor:number,deadline:ISO date,quotes:[{id,name,parts:number,installDate:ISO date}]}, selection:null | quote ID, cases:[{id,name,area,facts,callerNumbers,callerIds}]}. Caller numbers are masked display labels. Use callerIds for identity. Prices are USD. Read current data dynamically. Handle empty input. Escape data when interpolating HTML.',
-      'Available markup: h2,h3,p,small,strong,em,ul,ol,li,div,span,table,thead,tbody,tr,th,td,label,input,button. To handle a button click use data-action="name", input name="field", read fields.field on the next invocation. Initial action is empty. For picking a real quote use button data-select="quote ID"; host saves selection. Never invent customer approval. State is a plain JSON object. Keep output compact.',
+      placement === 'case' ? caseWidgetInstructions() : 'context = {title, notes:[{id,title,text}], job:null | {budget:number,labor:number,deadline:ISO date,quotes:[{id,name,parts:number,installDate:ISO date}]}, selection:null | quote ID, cases:[{id,name,area,facts,callerNumbers,callerIds}]}. Caller numbers are masked display labels. Use callerIds for identity. Prices are USD. Read current data dynamically. Handle empty input. Escape data when interpolating HTML.',
+      'Available markup: h2,h3,p,small,strong,em,ul,ol,li,div,span,table,thead,tbody,tr,th,td,label,input,button. To handle a button click use data-action="name", input name="field", read fields.field on the next invocation. Initial action is empty. Workspace-level tools only: for picking a real quote use button data-select="quote ID"; host saves selection. Never invent customer approval. State is a plain JSON object. Keep output compact.',
       'Only the following owner request is provided to the cloud. Workspace records will be supplied on the device when your tool runs.',
       request,
     ].join('\n'),

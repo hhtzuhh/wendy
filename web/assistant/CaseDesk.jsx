@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Folder, Phone, ClipboardList } from 'lucide-react';
 import { fields, stages } from './case-fields.mjs';
+import {CaseWidgets} from './CaseWidgets.jsx';
 import {VisitActions} from './VisitActions.jsx';
 import { AIIntake } from './AIIntake.jsx';
 import { paths, caption } from './call-samples.mjs';
@@ -19,7 +20,7 @@ const newCall = (phone) => ({
 });
 const errorText = (err) => err?.message || 'Could not process this call.';
 
-function CaseFolder({ folder, inbox, working, save, onDelete }) {
+function CaseFolder({ folder, inbox, working, save, onDelete, widgets, workspaceKey, onSaved }) {
   const [editing, setEditing] = useState(null);
   const [value, setValue] = useState('');
   const lastCallerId = folder.calls.filter(call => call.source === 'twilio' && call.phone).at(-1)?.phone;
@@ -51,6 +52,7 @@ function CaseFolder({ folder, inbox, working, save, onDelete }) {
           <b>Ask next</b> {missing[0][2]}
         </div>
       )}
+      <CaseWidgets folder={folder} widgets={widgets} workspaceKey={workspaceKey} onSaved={onSaved}/>
       <VisitActions key={JSON.stringify([folder.id, facts.address, facts.area, facts.visit])} folder={folder} />
       <div className="stage-grid">
         {stages.map(([title, rows]) => (
@@ -631,6 +633,9 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, filedCase }) 
         <CaseFolder
           key={currentFolder.id}
           folder={currentFolder}
+          widgets={data.caseWidgets}
+          workspaceKey={workspaceKey}
+          onSaved={onSaved}
           inbox={inbox}
           onDelete={deleteCase}
           save={confirmItem}

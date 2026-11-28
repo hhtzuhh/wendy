@@ -95,7 +95,7 @@ function App() {
   const [view, setView] = useState(() =>
       ['phone','intake'].includes(new URLSearchParams(location.hash.slice(1)).get('view'))
         ? 'cases'
-        : 'desk',
+        : new URLSearchParams(location.hash.slice(1)).get('view') === 'folders' ? 'folders' : 'desk',
     ),
     [mode, setMode] = useState('ask'),
     [text, setText] = useState('');
@@ -281,6 +281,7 @@ function App() {
         <div className="nav-label">Workspace</div>
         {nav('Assistant', 'desk', Sparkles)}
         {nav('Call intake', 'cases', ClipboardList, data?.cases?.length)}
+        {nav('Case folders', 'folders', Folder)}
         {nav('Source notes', 'notes', BookOpen, data?.notes.length)}
         {nav('My tools', 'tools', Shapes, data?.tools.length)}
         <div className="nav-label second">Channels</div>
@@ -366,7 +367,7 @@ function App() {
                   ? 'Assistant desk'
                   : view === 'notes'
                     ? 'Workspace memory'
-                    : view === 'cases'
+                    : ['cases','folders'].includes(view)
                       ? 'Field service'
                       : 'Tool library'}
               </div>
@@ -377,7 +378,7 @@ function App() {
                     ? 'Source notes.'
                     : view === 'tools'
                       ? 'My tools.'
-                      : view === 'cases'
+                      : view === 'folders' ? 'Case folders.' : view === 'cases'
                         ? 'Call intake.'
                         : activeTool?.title || 'Tool preview'}
               </h1>
@@ -544,9 +545,9 @@ function App() {
                   setFiledCase({id});
                 }}/>
               </div>}
-              {view === 'cases' && (
+              {['cases','folders'].includes(view) && (
                 <CaseDesk
-                  phoneOnly={phoneView}
+                  phoneOnly={phoneView || view === 'folders'}
                   filedCase={filedCase}
                   key={key}
                   workspaceKey={key}
