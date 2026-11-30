@@ -11,7 +11,9 @@ const assets = new Map([
   ...['introduction','symptoms','detailed','contractor','schedule','address','technician-callback'].map(id => [
     '/workspace/audio/' + id + '.mp3', ['assistant/audio/' + id + '.mp3', 'audio/mpeg']
   ]),
-  ['/workspace/iphone-site-survey.jpg', ['assistant/iphone-site-survey.jpg','image/jpeg']],
+  ...['original','annotated'].map(kind => [
+    '/workspace/demo-survey/' + kind + '.jpg', ['assistant/demo-survey/' + kind + '.jpg','image/jpeg']
+  ]),
   ['/workspace/', ['assistant/index.html', 'text/html; charset=utf-8']],
   ['/workspace/app.js', ['dist/app.js', 'text/javascript']],
   ['/workspace/app.css', ['dist/app.css', 'text/css']],

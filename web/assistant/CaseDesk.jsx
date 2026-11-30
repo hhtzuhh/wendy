@@ -163,12 +163,7 @@ function CaseFolder({ workspaceKey, folder, inbox, working, save, onDelete, onDe
         <VisitDetails folder={folder}/>
       </CaseSection>
       <CaseSection title="Construction tracking">
-        {folder.recordedSurvey && <figure>
-          <img style={{width:'100%',maxWidth:700}} loading="lazy" src="/workspace/iphone-site-survey.jpg"
-            alt="The iPhone tool, the four marked sink corners, and the measurements saved to the case"/>
-          <figcaption>Recorded iPhone survey · 0.13 m² · Original and marked photos</figcaption>
-        </figure>}
-        {(!folder.recordedSurvey || folder.surveys?.length > 0) && <ConstructionTracking folder={folder} workspaceKey={workspaceKey}/>}
+        <ConstructionTracking folder={folder} workspaceKey={workspaceKey}/>
       </CaseSection>
       <h3>Call history</h3>
       <ul className="history">

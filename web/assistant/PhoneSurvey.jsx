@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import {Camera} from 'lucide-react';
 import {formatSurveyResult} from './field-survey.mjs';
 import {request} from './store.mjs';
+import demoCapture from './demo-survey/capture.json' with {type:'json'};
 
 export const surveyPrompt = 'Build an iPhone site survey tool. Tap four corners of a flat surface in order with ARKit. Measure every edge in meters, calculate its area and perimeter, and add 10% spare to the perimeter. Capture a clean photo and a copy marked with the four points. Save the results to Construction tracking.';
 export const cabinetPrompt = 'Build an iPhone tool to measure the front of a large cabinet. Let me move between the four outer corners of the same vertical face and mark each actual corner with ARKit. Report the width and height in meters and the front area in square meters. Take an original photo and a copy with the four corners marked. Save the result to Construction tracking.';
@@ -100,6 +101,11 @@ export function PhoneSurvey({widget,folder,workspaceKey,onSaved}) {
 
 const photoLabels = {original:'Original photo',annotated:'Marked photo'};
 
+function PhotoLink({src,kind,error}) {
+  return <figure>{src && <a href={src} target="_blank" rel="noreferrer"><img src={src} alt={photoLabels[kind]}/></a>}
+    <figcaption>{photoLabels[kind]}{error && ' · '+error}</figcaption></figure>;
+}
+
 function SurveyPhoto({kind,caseId,captureId,workspaceKey}) {
   const [src,setSrc] = useState('');
   const [error,setError] = useState('');
@@ -117,16 +123,18 @@ function SurveyPhoto({kind,caseId,captureId,workspaceKey}) {
     load().catch(err=>{if(!controller.signal.aborted)setError(err.message);});
     return () => {controller.abort();if(url)URL.revokeObjectURL(url);};
   },[kind,caseId,captureId,workspaceKey]);
-  return <figure>{src && <a href={src} target="_blank" rel="noreferrer"><img src={src} alt={photoLabels[kind]}/></a>}
-    <figcaption>{photoLabels[kind]}{error && ' · '+error}</figcaption></figure>;
+  return <PhotoLink src={src} kind={kind} error={error}/>;
 }
 
 export function ConstructionTracking({folder,workspaceKey}){
-  if (!folder.surveys?.length) return <p>No construction updates yet.</p>;
-  return folder.surveys.slice().reverse().map(entry=><article className="tracking-entry" key={entry.id}>
+  const entries = (folder.surveys || []).slice().reverse();
+  if (folder.recordedSurvey && !entries.some(entry => entry.id === demoCapture.id)) entries.push(demoCapture);
+  if (!entries.length) return <p>No construction updates yet.</p>;
+  return entries.map(entry=><article className="tracking-entry" key={entry.id}>
     <h3>{entry.title}</h3><small>{new Date(entry.at).toLocaleString()}</small>
     <ul>{entry.summary.split(' · ').map(line=><li key={line}>{line}</li>)}</ul>
-    <div className="survey-photos">{entry.photos.map(kind=><SurveyPhoto key={kind} kind={kind} caseId={folder.id}
-      captureId={entry.id} workspaceKey={workspaceKey}/>)}</div>
+    <div className="survey-photos">{entry.photos.map(kind => entry === demoCapture
+      ? <PhotoLink key={kind} kind={kind} src={'/workspace/demo-survey/'+kind+'.jpg'}/>
+      : <SurveyPhoto key={kind} kind={kind} caseId={folder.id} captureId={entry.id} workspaceKey={workspaceKey}/>)}</div>
   </article>);
 }
