@@ -27,7 +27,11 @@ Open the [local workspace](http://127.0.0.1:8788/workspace/). A fresh browser pr
 
 ### 1. Answer the incoming call
 
-A customer dials the business number. The employee selects **Accept with AI**. Wendy asks what the customer needs, reads back the neighborhood and follow-up time, and files the answers. In this example, Eric wants new kitchen lighting in Chelsea. His requested callback time appears alongside the conversation that supplied it.
+<a href="https://www.twilio.com/"><img src="docs/images/powered-by-twilio.png" alt="Powered by Twilio" width="180"></a>
+
+Eric dials Wendy’s business number from his phone. Twilio sends a signed `POST /twilio/voice/incoming` to Wendy. The server verifies the signature and returns TwiML that tells Twilio to ring the employee’s browser. [Webhook implementation](web/server.mjs)
+
+When the employee clicks **Accept with AI**, the browser reads Eric’s live audio through the Twilio Voice SDK’s `call.getRemoteStream()`. Gemini Nano interprets his answers on the employee’s computer, and local Kokoro speaks Wendy’s replies back over the same call. Wendy confirms the neighborhood and callback time, then files Eric’s request for new kitchen lights. [Browser audio](web/client/desk.mjs) · [AI receptionist](web/client/phone-receptionist.mjs)
 
 ![Wendy’s filed intake showing Eric’s lighting request, Chelsea location, callback preference, and confirmation in the transcript.](docs/images/filed-intake.png)
 
