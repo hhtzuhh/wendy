@@ -1,6 +1,8 @@
 # Wendy
 
-**A virtual assistant for customer calls, scheduling, and field paperwork.** When a customer calls about kitchen lights, Wendy opens a work order. When the technician calls back, Wendy records what they agree on. On site, the technician can describe a tool, run it on an iPhone, and file the measurements and photos in that same case.
+**A virtual assistant for customer calls, scheduling, and field paperwork.** We think AI assistants will become a routine part of business calls. When a customer and a technician agree on a visit, the technician should be able to keep working with both hands. Wendy listens for the time they settle on, books it in the connected calendar, and puts “use the side entrance” in the work order where the technician will see it on arrival.
+
+The demo follows one job from a real incoming call to a simulated conversation between the technician and customer. On site, the technician asks for a measuring tool on their iPhone and saves its measurements and photos to the same case.
 
 ![Three screens from the iPhone demo. Gemini generates a four-corner survey tool, ARKit outlines a sink, and the saved case shows its dimensions and two photos.](docs/images/iphone-site-survey.jpg)
 
@@ -45,7 +47,7 @@ The simulation uses bundled audio and an audio-capable Gemini Nano in Chrome. It
 
 ### 3. Generate a tool on the job
 
-**Gemini 4 Hydrogen** generates the survey plan from the technician’s instructions.
+**Gemini 4 Hydrogen** designs the survey from the technician’s request and a list of capabilities the iPhone app exposes. Wendy validates the plan and builds a JavaScript tool from the supported choices. A JavaScript bridge connects that tool to native ARKit and camera operations. An invented sensor command has no handler on the phone. Once the technician reviews and adds the tool, it runs in the installed app without recompiling or reinstalling it. [Survey plan and validation](web/assistant/field-survey.mjs) · [iPhone bridge](ios/FolioMeasure/MeasureBridge.js)
 
 Pair **Wendy Measure** using **My tools → Connect iPhone** on the Mac. On the phone, choose **My tools → iPhone tool** and enter a field request:
 
@@ -55,7 +57,7 @@ Tap **Generate with Gemini**, review the tool, and choose **Add to Dock**. Selec
 
 ## Where inference runs
 
-**Firebase AI Logic SDK** runs case-field extraction on device and tool generation in the cloud.
+Wendy uses the **Firebase AI Logic SDK** to choose where each task runs. Extracting a callback time from a customer’s words is a narrow task that handles private information, so it runs on the technician’s computer. Designing a new tool calls for the cloud model’s planning ability. For the iPhone survey, Wendy sends the technician’s tool request and the supported operations. The customer’s transcript and case history stay out of that prompt.
 
 ![Firebase AI Logic routes customer-data extraction to Gemini Nano on device. The technician’s tool request goes to Gemini in the cloud, the generated tool runs on iPhone with ARKit, and both workflows write to Eric’s case.](docs/images/model-routing.png)
 
