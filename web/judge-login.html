@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a101d">
+  <title>Wendy · Judge access</title>
+  <style>
+    * {box-sizing:border-box}
+    body {margin:0; min-height:100vh; min-height:100svh; display:grid; place-items:center; padding:24px; color:#f0f4fa; background:#0a101d; font:16px/1.45 Inter,system-ui,sans-serif}
+    main {width:min(100%,380px)}
+    h1 {font-size:42px; letter-spacing:-.055em; margin:0 0 32px}
+    h1 span {color:#ffbd5b}
+    label {display:block; margin-bottom:8px; font-weight:600}
+    input,button {width:100%; border-radius:8px; font:inherit; padding:12px 14px}
+    input {background:#111e2d; color:inherit; border:1px solid #516077}
+    input:focus-visible,button:focus-visible {outline:3px solid #ffd589; outline-offset:3px}
+    button {border:0; background:#ffbe59; color:#101620; font-weight:700; cursor:pointer; margin-top:16px}
+    [role="alert"] {color:#ffb9a6; margin:8px 0 0}
+  </style>
+</head>
+<body><main><h1>Wendy<span>.</span></h1><form method="post">
+  <label for="password">Judging password</label>
+  <input id="password" name="password" type="password" maxlength="256" autocomplete="current-password" required>
+  <!-- error -->
+  <button type="submit">Open demo</button>
+</form></main></body>
+</html>

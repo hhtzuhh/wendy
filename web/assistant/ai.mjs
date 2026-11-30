@@ -9,6 +9,16 @@ const textOptions = {
 };
 let connection;
 export function appCheckProvider(cfg, browser = globalThis) {
+  if (cfg.appCheckProvider === 'judge') {
+    return check => new check.CustomProvider({
+      async getToken() {
+        const response = await fetch('/api/judge/app-check',{method:'POST',cache:'no-store'});
+        if (response.status === 401) throw Error('Reopen Wendy and enter the judging password.');
+        if (!response.ok) throw Error('Could not authorize this session for Gemini. Try again.');
+        return response.json();
+      },
+    });
+  }
   const phoneAppId = browser.WENDY_DEBUG_FIREBASE_APP_ID;
   if (phoneAppId !== undefined) {
     const handler = browser.webkit?.messageHandlers?.wendyAppCheck;

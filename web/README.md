@@ -89,9 +89,9 @@ Try “Build a callback checklist using the open follow-up items and let me mark
 
 ## Deploy the hosted judging workspace
 
-The public demo runs this directory's Dockerfile on Cloud Run in `us-east1`. The runtime service account has Storage Object User access to a private, uniform-access Cloud Storage bucket. Each browser receives a fresh workspace token. Cloud Run stores workspaces using generation-checked writes so concurrent revisions cannot overwrite a newer one.
+The password-protected demo runs this directory's Dockerfile on Cloud Run in `us-east1`. The runtime service account has Storage Object User access to a private, uniform-access Cloud Storage bucket. Each browser receives a fresh workspace token. Cloud Run stores workspaces using generation-checked writes so concurrent revisions cannot overwrite a newer one.
 
-The service uses `WENDY_WORKSPACE_BUCKET`, `FIREBASE_WEB_CONFIG_JSON` (the hosted Firebase web app's config), `FIREBASE_RECAPTCHA_SITE_KEY`, and `FIREBASE_APP_CHECK_PROVIDER=enterprise`. Register the HTTPS service hostname on a score-based reCAPTCHA Enterprise key and register the same site key for the web app in Firebase App Check. Keep the local voice environment file and development debug tokens outside the deployed source.
+The service uses `WENDY_WORKSPACE_BUCKET`, `FIREBASE_WEB_CONFIG_JSON` (the hosted Firebase web app's config), and `FIREBASE_APP_CHECK_PROVIDER=judge`. Bind `WENDY_JUDGE_PASSWORD` from Secret Manager and grant the runtime service account `firebaseappcheck.tokens.mint`. After a judge unlocks the site, a signed, HTTP-only cookie grants access for 24 hours. The SDK obtains 30-minute App Check tokens from a session-protected endpoint. Keep the local voice environment file and development debug tokens outside the deployed source.
 
 To update the provisioned service from the repository root, run:
 

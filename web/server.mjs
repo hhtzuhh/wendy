@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import twilio from 'twilio';
 import {workspaceRequest} from './workspaces.mjs';
+import {judgeAccess, mintJudgeToken} from './judge-access.mjs';
 
 export const incomingPath = '/twilio/voice/incoming';
 const outgoingPath = '/twilio/voice/outgoing';
@@ -205,7 +206,7 @@ export function desk(cfg) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.env.K_SERVICE && process.env.PORT) {
     const handler = desk(settings({}));
-    http.createServer((req,res) => {
+    const hosted = (req,res) => {
       if (req.url === '/') {
         res.writeHead(302, {Location:'/workspace/#view=intake'});
         return res.end();
@@ -214,7 +215,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           req.url !== '/api/workspace' && !req.url?.startsWith('/api/workspace/survey-photo?'))
         return reply(res,404);
       return handler(req,res);
-    }).listen(Number(process.env.PORT), '0.0.0.0');
+    };
+    http.createServer(judgeAccess(hosted,process.env.WENDY_JUDGE_PASSWORD,mintJudgeToken))
+      .listen(Number(process.env.PORT), '0.0.0.0');
   } else {
     if (process.env.VOICE_ENV_FILE) process.loadEnvFile(process.env.VOICE_ENV_FILE);
     const cfg = settings(process.env);
