@@ -62,6 +62,18 @@ test('only an employee code can obtain a scoped, expiring Voice JWT', async t =>
   assert.equal((await fetch(base + '/.env')).status, 404);
 });
 
+test('the local desk registers its designated identity from a same-origin browser', async t => {
+  const base = await listen(t, desk({...cfg, localDeskIdentity:'office'}));
+  const page = await fetch(base + '/desk/');
+  assert.doesNotMatch(await page.text(), /Employee access code/);
+  const headers = {Origin:base, 'Sec-Fetch-Site':'same-origin', 'X-Wendy-Desk':'local'};
+  const token = overrides => fetch(base + '/api/voice/token', {method:'POST', headers:{...headers, ...overrides}});
+  assert.equal((await (await token({})).json()).identity, 'office');
+  assert.equal((await token({Origin:'https://different.example'})).status, 401);
+  assert.equal((await token({'X-Forwarded-For':'127.0.0.1'})).status, 401);
+  assert.equal((await token({'X-Wendy-Desk':''})).status, 401);
+});
+
 test('an authorized return call resolves only the original inbound customer through Twilio', async t => {
   const sid = 'CA'+'a'.repeat(32), parent = 'CA'+'b'.repeat(32);
   const legs = {[sid]:{parentCallSid:parent,to:'client:desk'},[parent]:{direction:'inbound',to:cfg.number,from:form.From}};

@@ -14,3 +14,5 @@ body.embedded {background:#111c2c;}
 
 a {color:#a3caff}
 select {background:#19263a;color:#edf3ff;border:1px solid #485d78;border-radius:6px;padding:6px}
+
+#model-status:empty { display: none; }

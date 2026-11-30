@@ -2,18 +2,16 @@ import React, {useEffect, useRef, useState} from 'react';
 import {fields} from './case-fields.mjs';
 import {request} from './store.mjs';
 
+import {createReceptionistTurn} from '../receptionist.mjs';
+import {prepareAudioModel} from './call-inference.mjs';
+import {decodePhone, wav} from './call-audio.mjs';
 import {requestTurn} from './receptionist-request.mjs';
 
 async function play(context, encoded, signal) {
   signal.throwIfAborted();
-  const bytes = atob(encoded);
-  const buffer = context.createBuffer(1, bytes.length, 8000);
-  const pcm = buffer.getChannelData(0);
-  for (let i = 0; i < bytes.length; i++) {
-    const v = (~bytes.charCodeAt(i)) & 255;
-    const magnitude = (((v & 15) * 8 + 132) << ((v >> 4) & 7)) - 132;
-    pcm[i] = (v & 128 ? -magnitude : magnitude) / 32768;
-  }
+  const pcm = decodePhone(encoded);
+  const buffer = context.createBuffer(1, pcm.length, 8000);
+  buffer.copyToChannel(pcm, 0);
   const source = context.createBufferSource();
   source.buffer = buffer;
   source.connect(context.destination);
@@ -56,8 +54,9 @@ export function AIIntake({folders, workspaceKey, phone, newCall, working, run, c
       const conversation = [];
       const stage = folder?.stage || 'Intake';
       const context = new AudioContext();
+      const runTurn = createReceptionistTurn(setStatus);
       function turn(data) {
-        return requestTurn({...data, callerId:phone}, signal, message => new Promise((resolve, reject) => {
+        return requestTurn({...data, startedAt:call.at, callerId:phone}, signal, message => new Promise((resolve, reject) => {
           const stop = () => reject(signal.reason);
           signal.addEventListener('abort', stop, {once:true});
           setStatus('Call paused. Your intake draft is still open.');
@@ -67,10 +66,11 @@ export function AIIntake({folders, workspaceKey, phone, newCall, working, run, c
             setStatus('Retrying the interrupted step…');
             resolve();
           }});
-        }));
+        }), runTurn);
       }
       setTurns([]); setDeferred([]); showFacts({...known}); setAnswer(''); setStatus('Answering the call…');
       try {
+        await prepareAudioModel(signal, percent => setStatus('Downloading Gemini Nano · ' + percent + '%'));
         await context.resume();
         let packet = await turn({op:'start', known, stage});
         while (true) {
@@ -82,8 +82,9 @@ export function AIIntake({folders, workspaceKey, phone, newCall, working, run, c
           if (packet.heard) conversation.push(['Customer',packet.heard]);
           conversation.push(['AI receptionist',packet.reply]);
           setTurns([...conversation]);
+          const voice = await turn({op:'voice', text:packet.reply, next:packet.next});
           setStatus('AI receptionist speaking…');
-          await play(context, packet.audio, signal);
+          await play(context, voice.audio, signal);
           if (!packet.next) break;
           let text;
           if (custom) {
@@ -98,11 +99,11 @@ export function AIIntake({folders, workspaceKey, phone, newCall, working, run, c
             setWaiting(false);
           }
           setStatus('Customer speaking…');
-          const {audio} = await turn({op:'caller', target:packet.next, text});
+          const {audio} = await turn({op:'caller', target:packet.next, text, pendingArea:packet.pendingArea, pendingFollowup:packet.pendingFollowup});
           await play(context, audio, signal);
           setStatus('Checking the intake form…');
-          packet = await turn({op:'answer', target:packet.next, question:packet.reply, audio, known, stage,
-            attempts:packet.attempts, deferred:packet.deferred});
+          packet = await turn({op:'answer', target:packet.next, question:packet.reply, audio:wav(decodePhone(audio), 8000), known, stage,
+            pendingArea:packet.pendingArea, pendingFollowup:packet.pendingFollowup, attempts:packet.attempts, deferred:packet.deferred});
         }
         if (!Object.keys(packet.attempts).length) {
           setStatus('This case already has the relevant intake details.');
@@ -113,6 +114,7 @@ export function AIIntake({folders, workspaceKey, phone, newCall, working, run, c
         setStatus('Saving the call…');
         await save(op);
       } finally {
+        runTurn.close();
         input.current = null; setWaiting(false); setRetry(null);
         if (signal.aborted) setStatus('Call cancelled.');
         await context.close();

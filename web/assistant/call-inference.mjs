@@ -1,21 +1,40 @@
 import { deviceModel } from './ai.mjs';
 import { templateRows, supportedFacts } from './case-fields.mjs';
 
-export async function transcribeSegment(audio, signal) {
-  const options = {
-    expectedInputs: [{ type: 'text', languages: ['en'] }, { type: 'audio' }],
-    expectedOutputs: [{ type: 'text', languages: ['en'] }],
-  };
+const audioOptions = {
+  expectedInputs: [{ type: 'text', languages: ['en'] }, { type: 'audio' }],
+  expectedOutputs: [{ type: 'text', languages: ['en'] }],
+};
+
+export function audioModelStatus() {
+  return globalThis.LanguageModel?.availability(audioOptions) ?? Promise.resolve('unavailable');
+}
+
+export async function prepareAudioModel(signal, onProgress) {
+  const status = await audioModelStatus();
+  if (!status || status === 'unavailable') throw Error('Enable the audio-capable Gemini Nano model in desktop Chrome to use voice intake.');
+  if (status === 'available') return;
+  const session = await LanguageModel.create({...audioOptions, signal, monitor(monitor) {
+    monitor.addEventListener('downloadprogress', event => onProgress?.(Math.round(event.loaded * 100)));
+  }});
+  session.destroy();
+}
+
+export async function openTranscriptionSession(signal) {
   if (
     !globalThis.LanguageModel ||
-    (await LanguageModel.availability(options)) !== 'available'
+    (await LanguageModel.availability(audioOptions)) !== 'available'
   ) {
     throw Error(
       'Local audio inference is unavailable. For the recorded demo, choose Sample captions to test local field extraction.',
     );
   }
   signal.throwIfAborted();
-  const session = await LanguageModel.create({ ...options, signal });
+  return LanguageModel.create({ ...audioOptions, signal });
+}
+
+export async function transcribeSegment(audio, signal, preparedSession) {
+  const session = await (preparedSession || openTranscriptionSession(signal));
   try {
     const text = await session.prompt(
       [

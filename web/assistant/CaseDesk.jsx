@@ -34,7 +34,21 @@ function LegacyWidgetResult({widget, folder, template, record}) {
   </>;
 }
 
+function CaseSection({title, children}) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  return <>
+    <button type="button" className="case-section-toggle" aria-expanded={open}
+      aria-controls={panelId} onClick={() => setOpen(value => !value)}>
+      {title}
+      <ChevronDown size={18} aria-hidden="true" />
+    </button>
+    <div id={panelId} hidden={!open}>{open && children}</div>
+  </>;
+}
+
 function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, template, widgets }) {
+  const visibleCalls = folder.calls.filter(call => !call.hiddenFromHistory);
   const [editing, setEditing] = useState(null);
   const [value, setValue] = useState('');
   const lastCallerId = folder.calls.filter(call => call.source === 'twilio' && call.phone).at(-1)?.phone;
@@ -44,8 +58,6 @@ function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, te
   const savedWidgets = widgets.filter(widget => folder.widgetResults?.[widget.id]?.state);
   const visible = new Set(rows.map(([id]) => id));
   const previous = fields.filter(([id]) => !visible.has(id) && facts[id]);
-  const [showVisit, setShowVisit] = useState(false);
-  const visitPanelId = useId();
   function renderField([key, label]) {
     return (
       <div key={key}>
@@ -108,53 +120,48 @@ function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, te
             {folder.name} · {folder.area}
           </h2>
           <small>
-            Case {folder.id} · {folder.calls.length} filed call
-            {folder.calls.length === 1 ? '' : 's'}
+            Case {folder.id} · {visibleCalls.length} filed call
+            {visibleCalls.length === 1 ? '' : 's'}
           </small>
         </div>
         <button className="share" disabled={working} onClick={onDelete}>
           Delete case
         </button>
       </header>
-      <dl className="work-order-fields">
-        {rows.map(renderField)}
-      </dl>
-      {!!savedWidgets.length && <section>
-        <h3>Saved widget results</h3>
-        <dl className="work-order-fields widget-results">{savedWidgets.map(widget => {
-          const record = folder.widgetResults[widget.id];
-          return <div key={widget.id}><dt>{widget.title}</dt><dd><span>{record.summary ||
-            <LegacyWidgetResult key={folder.id + ':' + record.revision} widget={widget}
-              folder={folder} template={template} record={record}/>}</span>
-            <button type="button" className="text-btn delete-result" disabled={working}
-              aria-label={'Delete saved result for ' + widget.title}
-              onClick={() => onDeleteResult(widget.id, record.revision)}>Delete</button>
-          </dd></div>;
-        })}</dl>
-      </section>}
-      {!!previous.length && <details><summary>Additional recorded details ({previous.length})</summary>
-        <dl className="work-order-fields">{previous.map(renderField)}</dl>
-      </details>}
-      <button
-        type="button"
-        className="site-visit-toggle"
-        aria-expanded={showVisit}
-        aria-controls={visitPanelId}
-        onClick={() => setShowVisit(open => !open)}
-      >
-        Site visit and map
-        <ChevronDown size={18} aria-hidden="true" />
-      </button>
-      <div id={visitPanelId} hidden={!showVisit}>
-        {showVisit && <VisitActions key={facts.visit || ''} folder={folder}/>}
-      </div>
-      {fields.some(([id]) => !facts[id] && folder.calls.some(c => c.followUp?.includes(id))) && (
-        <div className="next-question"><b>Follow up</b>{fields.filter(([id]) =>
-          !facts[id] && folder.calls.some(c => c.followUp?.includes(id))).map(([, label]) => label).join(', ')}</div>
-      )}
+      <CaseSection title="Work order details">
+        <dl className="work-order-fields">
+          {rows.map(renderField)}
+        </dl>
+        {!!savedWidgets.length && <section>
+          <h3>Saved widget results</h3>
+          <dl className="work-order-fields widget-results">{savedWidgets.map(widget => {
+            const record = folder.widgetResults[widget.id];
+            return <div key={widget.id}><dt>{widget.title}</dt><dd><span>{record.summary ||
+              <LegacyWidgetResult key={folder.id + ':' + record.revision} widget={widget}
+                folder={folder} template={template} record={record}/>}</span>
+              <button type="button" className="text-btn delete-result" disabled={working}
+                aria-label={'Delete saved result for ' + widget.title}
+                onClick={() => onDeleteResult(widget.id, record.revision)}>Delete</button>
+            </dd></div>;
+          })}</dl>
+        </section>}
+        {!!previous.length && <details><summary>Additional recorded details ({previous.length})</summary>
+          <dl className="work-order-fields">{previous.map(renderField)}</dl>
+        </details>}
+        {fields.some(([id]) => !facts[id] && folder.calls.some(c => c.followUp?.includes(id))) && (
+          <div className="next-question"><b>Follow up</b>{fields.filter(([id]) =>
+            !facts[id] && folder.calls.some(c => c.followUp?.includes(id))).map(([, label]) => label).join(', ')}</div>
+        )}
+      </CaseSection>
+      <CaseSection title="Site visit and map">
+        <VisitActions key={facts.visit || ''} folder={folder}/>
+      </CaseSection>
+      <CaseSection title="Construction tracking">
+        <p>No construction updates yet.</p>
+      </CaseSection>
       <h3>Call history</h3>
       <ul className="history">
-        {folder.calls.concat(inbox.filter(c => c.transcript && folder.calls.some(original => original.id === c.returnOf))
+        {visibleCalls.concat(inbox.filter(c => c.transcript && folder.calls.some(original => original.id === c.returnOf))
           .map(c=>({...c,incomplete:true,draft:true})))
           .sort((a,b) => b.at.localeCompare(a.at))
           .map((call) => (
@@ -190,7 +197,7 @@ function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, te
   );
 }
 
-export function CaseDesk({ data, workspaceKey, onSaved, section, active, setActive }) {
+export function CaseDesk({ data, workspaceKey, onSaved, section, active, setActive, folders = data.cases || [] }) {
   const {scheduleFiledCall} = useWorkspaceCalendar();
   const template = data.workOrderTemplate || defaultTemplate;
   const fields = templateRows(template);
@@ -213,8 +220,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, section, active, setActi
     autoplay = useRef(false),
     finishMic = useRef(null),
     alive = useRef(true);
-  const folders = data.cases || [],
-    inbox = data.inbox || [];
+  const inbox = (data.inbox || []).filter(call => !call.hiddenFromHistory);
   const real = call?.source === 'twilio';
   const path = paths[scenario] || [];
   const [recordUrl, setRecordUrl] = useState('');

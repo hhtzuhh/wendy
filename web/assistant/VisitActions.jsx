@@ -33,14 +33,17 @@ export function VisitActions({folder}) {
     } catch (err) { setStatus(err.message); }
     finally { setBusy(false); }
   }
-  const search = mapsUrl(address);
+  const embedKey = config?.mapsEmbedKey;
+  const map = embedKey
+    ? 'https://www.google.com/maps/embed/v1/place?' + new URLSearchParams({key:embedKey,q:address})
+    : 'https://maps.google.com/maps?' + new URLSearchParams({q:address,output:'embed'});
   return <section className="case-visit">
     <h3>Site visit</h3>
     {address ? <>
-      <p>{address} · <a href={search} target="_blank" rel="noreferrer">Open in Google Maps</a></p>
-      {config?.mapsEmbedKey && <iframe loading="lazy" title="Job location on Google Maps"
-        referrerPolicy="strict-origin-when-cross-origin" allowFullScreen
-        src={'https://www.google.com/maps/embed/v1/place?' + new URLSearchParams({key:config.mapsEmbedKey,q:address})} />}
+      <p>{address}</p>
+      <iframe loading="lazy" title="Job location on Google Maps" src={map}
+        referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />
+      <a href={mapsUrl(address)} target="_blank" rel="noreferrer">Open full map in a new tab</a>
     </> : <p>You can schedule this visit now. Add a street address to the case for directions, then save again to update the event.</p>}
     {quote && <p>Agreed in the call · {quote}</p>}
     <label>Visit start · {Intl.DateTimeFormat().resolvedOptions().timeZone}

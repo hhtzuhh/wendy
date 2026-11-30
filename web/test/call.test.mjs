@@ -12,7 +12,7 @@ test('ring, accept, acquire two streams, hang up, reject and handle caller cance
   let device, outbound, input, output;
   globalThis.Option = class { constructor(text,value) { this.text=text; this.value=value; } };
   t.after(()=>{delete globalThis.Option;});
-  element('return-list').replaceChildren = function(first) { this.value=first.value; };
+  element('return-list').replaceChildren = function(...options) { this.options=options; this.value=options[0]?.value || ''; };
   class Device extends EventEmitter {
     audio = {addProcessor:async (processor,remote) => {
       if (remote) output = processor; else input = processor;
@@ -52,7 +52,15 @@ test('ring, accept, acquire two streams, hang up, reject and handle caller cance
   t.after(()=>{if(previousLocation) Object.defineProperty(globalThis,'location',previousLocation); else delete globalThis.location;});
   const received=[];
   t.mock.method(globalThis, 'fetch', async (url,options) => {
-    if(url === '/api/workspace') { if (options.body) received.push(JSON.parse(options.body));return Response.json({}); }
+    if(url === '/api/workspace') {
+      if (options.body) { received.push(JSON.parse(options.body)); return Response.json({}); }
+      const call = {source:'twilio',phone:'+12025550101',at:'2026-11-30T08:22:24Z'};
+      return Response.json({cases:[
+        {name:'Eric',area:'Chelsea',calls:[{...call,id:'CA'+'a'.repeat(32)}]},
+        {name:'Mary',area:'SoHo',calls:[{...call,id:'CA'+'c'.repeat(32)}]},
+        {name:'Hidden',hiddenFromCaseList:true,calls:[{...call,id:'CA'+'d'.repeat(32)}]},
+      ]});
+    }
     return Response.json({identity:'desk',token:'fixture-token'});
   });
   await import('../client/desk.mjs');
@@ -113,6 +121,10 @@ test('ring, accept, acquire two streams, hang up, reject and handle caller cance
   pending.emit('cancel');
   assert.equal(element('accept').disabled, true);
   element('microphone').onclick();
+  const choices = element('return-list').options;
+  assert.equal(choices.length,2);
+  assert.ok(choices.some(option => option.text.startsWith('Mary · SoHo')));
+  element('return-list').value = choices.find(option => option.text.startsWith('Eric · Chelsea')).value;
   await element('return-call').onclick();
   assert.equal(outbound.muted,true);
   outbound.emit('accept');

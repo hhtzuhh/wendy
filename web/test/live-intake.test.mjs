@@ -38,6 +38,26 @@ test('continuous audio splits on pauses, bounds uninterrupted speech, and flushe
   assert.equal(events[3].end, true);
 });
 
+test('phone intake detects quiet callers and completes their reply when input frames stop', async () => {
+  let Processor;
+  const messages = [];
+  const source = await readFile(new URL('../assistant/speech-worklet.txt', import.meta.url), 'utf8');
+  vm.runInNewContext(source, {
+    sampleRate:16000,
+    AudioWorkletProcessor:class { port = {postMessage:message => messages.push(message)}; },
+    registerProcessor:(_, implementation) => { Processor = implementation; },
+  });
+  const detector = new Processor({processorOptions:{turnTaking:true}});
+  const frame = new Float32Array(128);
+  for (let i = 0; i < 100; i++) detector.process([[frame.fill(0.0003)]]);
+  assert.equal(messages.length, 0);
+  for (let i = 0; i < 60; i++) detector.process([[frame.fill(0.005)]]);
+  assert.deepEqual(messages.map(message => message.speaking), [true]);
+  for (let i = 0; i < 100; i++) detector.process([[]], [[frame]]);
+  assert.equal(messages.length, 2);
+  assert.ok(messages[1].pcm.length >= 60 * 128);
+});
+
 test('a local schedule conflict updates when the two speakers settle on a different time',async () => {
   const {visitCheck} = await import('../assistant/visit-check.mjs');
   const turns = [{speaker:'Customer',text:'Could you come Thursday at three?'}];

@@ -3,6 +3,7 @@ class SpeechCapture extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.turnTaking = options?.processorOptions?.turnTaking;
+    this.noiseFloor = 0.001;
     this.frames = [];
     this.length = 0;
     this.voiced = 0;
@@ -27,28 +28,42 @@ class SpeechCapture extends AudioWorkletProcessor {
     }
     this.frames = [];
     this.length = this.voiced = this.quiet = 0;
+    this.announced = false;
   }
-  process(inputs) {
+  process(inputs, outputs) {
     if (this.done) return false;
-    const frame = inputs[0][0];
-    if (!frame) return true;
+    const frame = inputs[0]?.[0];
+    if (!frame?.length) {
+      if (this.turnTaking && this.voiced) {
+        this.quiet += outputs?.[0]?.[0]?.length || 128;
+        if (this.quiet >= sampleRate * 0.7) this.flush();
+      }
+      return true;
+    }
     let energy = 0;
     for (const sample of frame) energy += sample * sample;
-    const speech = energy > frame.length * 0.009 ** 2;
+    const level = Math.sqrt(energy / frame.length);
+    const threshold = this.turnTaking ? Math.max(0.002, this.noiseFloor * 3) : 0.009;
+    const speech = level > threshold;
+    if (this.turnTaking && !speech) this.noiseFloor += 0.02 * (level - this.noiseFloor);
     this.frames.push(frame.slice());
     this.length += frame.length;
     if (speech) {
       if (!this.voiced) this.startFrame = typeof currentFrame === 'number' ? currentFrame : 0;
       this.voiced += frame.length;
+      if (this.turnTaking && !this.announced && this.voiced >= sampleRate * 0.08) {
+        this.announced = true;
+        this.port.postMessage({speaking:true});
+      }
       this.quiet = 0;
     } else {
       this.quiet += frame.length;
     }
     if (!this.voiced && this.length > sampleRate * 0.12) {
       this.length -= this.frames.shift().length;
-    } else if (this.voiced && (this.quiet >= sampleRate * (this.turnTaking ? 1.1 : 0.32) ||
+    } else if (this.voiced && (this.quiet >= sampleRate * (this.turnTaking ? 0.7 : 0.32) ||
         (!this.turnTaking && this.length >= sampleRate * 5 && this.quiet >= sampleRate * 0.12) ||
-        this.length >= sampleRate * (this.turnTaking ? 24 : 12))) {
+        this.length >= sampleRate * 12)) {
       this.flush();
     }
     return true;

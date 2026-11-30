@@ -4,7 +4,6 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import twilio from 'twilio';
 import {workspaceRequest} from './workspaces.mjs';
-import {ReceptionError, receptionistTurn} from './receptionist.mjs';
 
 export const incomingPath = '/twilio/voice/incoming';
 const outgoingPath = '/twilio/voice/outgoing';
@@ -15,9 +14,7 @@ const assets = new Map([
   ['/workspace/', ['assistant/index.html', 'text/html; charset=utf-8']],
   ['/workspace/app.js', ['dist/app.js', 'text/javascript']],
   ['/workspace/app.css', ['dist/app.css', 'text/css']],
-  ['/desk/', ['client/index.html', 'text/html; charset=utf-8']],
-  ['/', ['client/index.html', 'text/html; charset=utf-8']],
-  ['/phone-receptionist.mjs', ['client/phone-receptionist.mjs', 'text/javascript']],
+  ['/phone-receptionist.mjs', ['dist/phone-receptionist.mjs', 'text/javascript']],
   ['/phone-capture.js', ['assistant/speech-worklet.txt', 'text/javascript']],
   ['/caller-display.mjs', ['client/caller-display.mjs', 'text/javascript']],
   ['/desk.mjs', ['client/desk.mjs', 'text/javascript']],
@@ -41,7 +38,10 @@ export function settings(env) {
   if (origin && (new URL(origin).origin !== origin || !origin.startsWith('https://'))) {
     throw new Error('PUBLIC_WEBHOOK_ORIGIN must be an https origin without a trailing slash.');
   }
-  return { staff, origin, account: env.TWILIO_ACCOUNT_SID, auth: env.TWILIO_AUTH_TOKEN,
+  const localDeskIdentity = env.VOICE_LOCAL_DESK_IDENTITY;
+  if (localDeskIdentity && !staff.some(([id]) => id === localDeskIdentity))
+    throw new Error('Choose a configured employee for VOICE_LOCAL_DESK_IDENTITY.');
+  return { staff, localDeskIdentity, origin, account: env.TWILIO_ACCOUNT_SID, auth: env.TWILIO_AUTH_TOKEN,
     apiKey: env.TWILIO_API_KEY_SID, secret: env.TWILIO_API_KEY_SECRET,
     app: env.TWILIO_TWIML_APP_SID, number: env.TWILIO_PHONE_NUMBER };
 }
@@ -106,20 +106,32 @@ export function issueVoiceToken(cfg, identity) {
   token.addGrant(new Token.VoiceGrant({ incomingAllow: true, outgoingApplicationSid: cfg.app }));
   return { identity, token: token.toJwt() };
 }
+// Only the private listener can serve the one-click operator desk.
+function isLocalDesk(req, cfg) {
+  if (!cfg.localDeskIdentity || req.socket.localAddress !== '127.0.0.1' ||
+      req.socket.remoteAddress !== '127.0.0.1') return false;
+  const port = req.socket.localPort === 80 ? '' : ':' + req.socket.localPort;
+  return ['localhost' + port, '127.0.0.1' + port].includes(req.headers.host) &&
+    !Object.keys(req.headers).some(name => name === 'forwarded' || name.startsWith('x-forwarded-'));
+}
+
 export function desk(cfg) {
   return async (req, res) => {
-    if (req.url === '/api/receptionist') {
+    if (req.url === '/api/receptionist/speech') {
       if (req.method !== 'POST') return reply(res, 405);
       if (req.headers['content-type'] !== 'application/json' ||
           (req.headers.origin && !['http://','https://'].some(scheme => req.headers.origin === scheme + req.headers.host))) return reply(res, 403);
       try {
-        const result = await receptionistTurn(JSON.parse(await body(req, 360000)));
-        return reply(res, 200, JSON.stringify(result), 'application/json');
+        const {text, caller} = JSON.parse(await body(req, 4096));
+        if (typeof text !== 'string' || !text.trim() || text.length > 600) return reply(res,400);
+        const origin = process.env.RECEPTION_SPEECH_ORIGIN || 'http://127.0.0.1:4186';
+        const audio = await fetch(new URL('/speak', origin), {method:'POST',
+          headers:{'Content-Type':'application/json'}, body:JSON.stringify({text,caller:caller === true}),
+          signal:AbortSignal.timeout(90000)});
+        if (!audio.ok) throw Error('Speech synthesis failed.');
+        return reply(res,200,await audio.text(),'application/json');
       } catch (err) {
-        const message = err instanceof ReceptionError ? err.message :
-          err instanceof RangeError ? 'The audio reply was too long.' : 'The intake service could not process this turn.';
-        console.warn('Receptionist request failed:', message, err.cause?.code || err.cause?.name || err.name);
-        return reply(res, err instanceof RangeError ? 413 : 503, JSON.stringify({error:message}), 'application/json');
+        return reply(res, err instanceof RangeError ? 413 : 503, JSON.stringify({error:'Speech synthesis is unavailable.'}), 'application/json');
       }
     }
     if (req.url === '/api/workspace') return workspaceRequest(req, res);
@@ -141,9 +153,21 @@ export function desk(cfg) {
       }
       const code = /^Bearer (.+)$/.exec(req.headers.authorization || '')?.[1];
       const employee = code && cfg.staff.find(([, key]) => timingSafeEqual(digest(key), digest(code)));
-      if (!employee) return reply(res, 401, 'Invalid employee access code.');
-      const [identity] = employee;
+      let identity = employee?.[0];
+      if (!req.headers.authorization && isLocalDesk(req, cfg) &&
+          req.headers.origin === 'http://' + req.headers.host &&
+          req.headers['sec-fetch-site'] === 'same-origin' && req.headers['x-wendy-desk'] === 'local') {
+        identity = cfg.localDeskIdentity;
+      }
+      if (!identity) return reply(res, 401, 'Could not authorize this employee line.');
       return reply(res, 200, JSON.stringify(issueVoiceToken(cfg, identity)), 'application/json');
+    }
+    if (req.method === 'GET' && ['/', '/desk/'].includes(req.url)) {
+      const page = await readFile(new URL('client/index.html', import.meta.url), 'utf8');
+      const credential = isLocalDesk(req, cfg) ? '' :
+        '<label for="code">Employee access code</label><input type="password" id="code" autocomplete="off" required>';
+      res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+      return reply(res, 200, page.replace('<!-- employee-credential -->', credential), 'text/html; charset=utf-8');
     }
     const asset = assets.get(req.url);
     if (!asset || req.method !== 'GET') return reply(res, 404);

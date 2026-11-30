@@ -8,9 +8,12 @@
   <section aria-labelledby="employee-heading">
     <h2 id="employee-heading">Employee line</h2>
     <form id="login">
-      <label for="code">Employee access code</label>
-      <div class="row"><input type="password" id="code" autocomplete="off" required><button>Go available</button></div>
+      <!-- employee-credential -->
+      <button>Go available</button>
     </form>
+    <button type="button" class="secondary" id="prepare-model" hidden>Prepare Gemini Nano</button>
+    <p id="model-status" role="status">Checking Gemini Nano…</p>
+    <progress id="model-progress" max="100" aria-label="Gemini Nano preparation" hidden></progress>
     <p id="registration" role="status">Offline</p>
     <button type="button" id="offline" class="secondary" hidden>Go offline</button>
   </section>
@@ -24,7 +27,7 @@
       <button type="button" class="source" id="customer" aria-pressed="false">Customer · phone mic</button></div>
       <small id="source-status" role="status">Both people can speak and hear each other.</small>
     </fieldset>
-    <div class="row" id="returns" hidden><label>Received call <select id="return-list"></select></label><button type="button" id="return-call" disabled>Call back</button></div>
+    <div class="row" id="returns" hidden><label>Case to call back <select id="return-list"></select></label><button type="button" id="return-call" disabled>Call back</button></div>
     <dl><dt>Employee microphone</dt><dd id="local">Idle</dd><dt>Caller audio</dt><dd id="remote">Idle</dd></dl>
   </section>
   <section id="phone-intake" hidden><h2>AI receptionist</h2>

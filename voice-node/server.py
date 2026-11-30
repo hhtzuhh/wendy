@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 
-from voice_engine import phone_voice, recognizer, synthesizer, transcribe
+from voice_engine import phone_voice, synthesizer
 
 
 class Voice(BaseHTTPRequestHandler):
@@ -17,14 +17,9 @@ class Voice(BaseHTTPRequestHandler):
             if not 0 < length <= 400_000:
                 return self.send_error(413)
             payload = json.loads(self.rfile.read(length))
-            if self.path == '/listen':
-                audio = base64.b64decode(payload['audio'], validate=True)
-                if not 0 < len(audio) <= 240_000:
-                    return self.send_error(400)
-                result = {'heard': transcribe(asr, audio)}
-            elif self.path == '/speak':
+            if self.path == '/speak':
                 text = payload['text']
-                if not isinstance(text, str) or not 0 < len(text) <= 500:
+                if not isinstance(text, str) or not 0 < len(text) <= 600:
                     return self.send_error(400)
                 audio = phone_voice(tts, text, 16 if payload.get('caller') else 3)
                 result = {'audio': base64.b64encode(audio).decode()}
@@ -41,7 +36,7 @@ class Voice(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
-    asr, tts = recognizer(), synthesizer()
+    tts = synthesizer()
     port = int(os.getenv('VOICE_NODE_PORT', '4186'))
     print(f'Voice node listening on loopback port {port}', flush=True)
     HTTPServer(('127.0.0.1', port), Voice).serve_forever()

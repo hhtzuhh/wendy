@@ -226,6 +226,7 @@ function App() {
       go(sample === 'analytics' ? 'tools' : 'desk');
     });
   };
+  const listedCases = (data?.cases || []).filter(folder => !folder.hiddenFromCaseList);
   function nav(label, id, Icon, count) {
     return (
       <button
@@ -265,7 +266,7 @@ function App() {
         </div>
         <div className="nav-label">Workspace</div>
         {nav('Assistant', 'desk', Sparkles)}
-        {nav('Cases', 'cases', ClipboardList, data?.cases?.length)}
+        {nav('Cases', 'cases', ClipboardList, listedCases.length)}
         {nav('Call desk', 'calls', Phone)}
         {nav('Source notes', 'notes', BookOpen, data?.notes.length)}
         {nav('My tools', 'tools', Shapes, tools.length)}
@@ -507,7 +508,7 @@ function App() {
                 </>
               )}
               <CalendarProvider key={key} workspaceKey={key}>
-                {view === 'cases' && <CaseDesk data={data} workspaceKey={key} section="files"
+                {view === 'cases' && <CaseDesk data={data} workspaceKey={key} section="files" folders={listedCases}
                   active={activeCase} setActive={setActiveCase} onSaved={saved}/>}
                 <section aria-label="Call desk" hidden={view !== 'calls'}>
                   <div className="modebar call-modes" role="group" aria-label="Call mode">

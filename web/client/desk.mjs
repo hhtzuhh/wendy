@@ -1,4 +1,4 @@
-import {PhoneReceptionist, ReceptionistInput, CallPlayback} from './phone-receptionist.mjs';
+import {PhoneReceptionist, ReceptionistInput, CallPlayback, prepareAudioModel, audioModelStatus} from './phone-receptionist.mjs';
 import { publishStreams, getVoiceStreams, voiceAudio } from './streams.mjs';
 
 import {maskedPhone, maskPhoneText} from './caller-display.mjs';
@@ -16,6 +16,39 @@ if (embedded) {
   document.body.classList.add('embedded');
   new ResizeObserver(()=>notifyParent('resize',{height:Math.ceil(document.querySelector('main').getBoundingClientRect().height)+4})).observe(document.querySelector('main'));
 }
+const prepareModel = document.getElementById('prepare-model');
+const modelStatus = document.getElementById('model-status');
+const modelProgress = document.getElementById('model-progress');
+audioModelStatus().then(status => {
+  prepareModel.hidden = status === 'available' || status === 'unavailable';
+  modelStatus.textContent = {
+    available: 'Gemini Nano is ready for calls.',
+    downloadable: 'Prepare Gemini Nano before your first call.',
+    downloading: 'Chrome is preparing Gemini Nano. Select Prepare Gemini Nano to see progress.',
+    unavailable: 'Audio-capable Gemini Nano is unavailable in this browser.',
+  }[status];
+}).catch(error => { modelStatus.textContent = error.message; });
+prepareModel.onclick = async () => {
+  prepareModel.disabled = true;
+  modelProgress.removeAttribute('value');
+  modelProgress.hidden = false;
+  modelStatus.textContent = 'Waiting for Chrome to report progress…';
+  try {
+    await prepareAudioModel(undefined, percent => {
+      modelProgress.value = percent;
+      modelStatus.textContent = percent === 100
+        ? 'Starting Gemini Nano…'
+        : 'Preparing Gemini Nano · ' + percent + '%';
+    });
+    prepareModel.hidden = true;
+    modelStatus.textContent = 'Gemini Nano is ready for calls.';
+  } catch (error) {
+    modelStatus.textContent = error.message;
+  } finally {
+    modelProgress.hidden = true;
+    prepareModel.disabled = false;
+  }
+};
 const phoneInput = new ReceptionistInput();
 const playback = new CallPlayback();
 const modes = ['two-way','business','customer'];
@@ -59,8 +92,9 @@ async function fileIntake(metadata, facts, followUp, transcript = '', incomplete
     for (const op of [{type:'incoming-call',call:metadata},{type:'file-call',call:metadata,facts,followUp,transcript,incomplete}]) {
       const res = await fetch('/api/workspace', {method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+workspace},body:JSON.stringify(op)});
       if (!res.ok) throw Error('Could not file the call.');
-      if (embedded && op.type === 'file-call') {
+      if (op.type === 'file-call') {
         const updated = await res.json();
+        rememberWorkspaceCalls(updated);
         const folder = updated.cases.find(f=>f.calls.some(c=>c.id===metadata.id));
         if (folder) notifyParent('filed',{workspace:updated,caseId:folder.id,callId:metadata.id});
       }
@@ -105,16 +139,29 @@ let dialing;
 
 function rememberCalls(calls) {
   for (const item of calls) {
+    if (item.hiddenFromHistory) {
+      returnCalls.delete(item.id);
+      continue;
+    }
     if (item.source === 'twilio' && !item.returnOf && maskedPhone(item.phone)) {
-      returnCalls.set(item.id, {id:item.id,phone:maskedPhone(item.phone),at:item.at});
+      returnCalls.set(item.id, {id:item.id,phone:maskedPhone(item.phone),at:item.at,caseLabel:item.caseLabel || returnCalls.get(item.id)?.caseLabel});
     }
   }
-  if (!returnCalls.size) return;
+  const selected = ui['return-list'].value;
   const ordered = [...returnCalls.values()].sort((a,b)=>b.at.localeCompare(a.at));
   ui['return-list'].replaceChildren(...ordered.map(item => new Option(
-    item.phone + ' · ' + new Date(item.at).toLocaleString('en-US'), item.id)));
-  ui.returns.hidden = false;
-  ui['return-call'].disabled = !registered || phase !== 'idle';
+    [item.caseLabel || 'Unfiled call', item.phone, new Date(item.at).toLocaleString('en-US')].join(' · '), item.id)));
+  if (returnCalls.has(selected)) ui['return-list'].value = selected;
+  ui.returns.hidden = !ordered.length;
+  ui['return-call'].disabled = !ordered.length || !registered || phase !== 'idle';
+}
+
+function rememberWorkspaceCalls(data) {
+  const filed = (data.cases || []).flatMap(folder => folder.calls.map(call => ({
+    ...call, caseLabel:[folder.name, folder.area].filter(Boolean).join(' · '),
+    hiddenFromHistory:folder.hiddenFromCaseList || call.hiddenFromHistory,
+  })));
+  rememberCalls([...(data.inbox || []), ...filed]);
 }
 
 async function loadReturnCalls() {
@@ -123,7 +170,7 @@ async function loadReturnCalls() {
     const res = await fetch('/api/workspace', {headers:{Authorization:'Bearer '+workspace}});
     if (!res.ok) return;
     const data = await res.json();
-    rememberCalls([...(data.inbox || []),...(data.cases || []).flatMap(folder=>folder.calls)]);
+    rememberWorkspaceCalls(data);
   } catch { /* The current call remains available if history cannot be loaded. */ }
 }
 
@@ -140,7 +187,7 @@ function controls(next, label) {
 
 async function getToken() {
   const response = await fetch('/api/voice/token', {
-    method: 'POST', headers: employeeCode ? { Authorization: 'Bearer ' + employeeCode } : {},
+    method: 'POST', headers: employeeCode ? { Authorization: 'Bearer ' + employeeCode } : { 'X-Wendy-Desk': 'local' },
     cache: 'no-store', signal: AbortSignal.timeout(12000)
   });
   if (!response.ok) throw new Error(await response.text() || 'Could not authorize the employee.');
@@ -177,8 +224,12 @@ function finish(call, message) {
     notifyParent('ended',{callId:callMetadata?.id});
     ui['retry-ai'].hidden = true;
     ui['phone-status'].textContent = 'Call ended.';
-    if (callMetadata)
-      void fileIntake(callMetadata,{...session.facts},[...session.deferred],session.transcript.join('\n'));
+    if (callMetadata) {
+      const followUp = new Set(session.deferred);
+      if (session.packet?.next === 'area' || session.packet?.pendingArea) followUp.add('area');
+      if (session.packet?.next === 'followupPreference') followUp.add('followupPreference');
+      void fileIntake(callMetadata,{...session.facts},[...followUp],session.transcript.join('\n'));
+    }
   }
   callMetadata = null;
   currentCall = null;
@@ -406,3 +457,5 @@ ui.end.onclick = () => {
 };
 ui.offline.onclick = goOffline;
 window.addEventListener('pagehide', goOffline);
+
+void loadReturnCalls();

@@ -1,8 +1,40 @@
 import {fields, supportedFacts} from './assistant/case-fields.mjs';
 
+import {openTranscriptionSession, transcribeSegment} from './assistant/call-inference.mjs';
+import areas from './assistant/manhattan-areas.json' with {type:'json'};
+import {confirmsReadback, confirmsFollowup, followupDate} from './followup-date.mjs';
+
 const labels = Object.fromEntries(fields.map(([id, label]) => [id, label]));
 const questions = Object.fromEntries(fields.map(([id, , question]) => [id, question]));
-const greeting = "Thanks for calling. I'm the AI receptionist. How can I help you today?";
+const neighborhoods = [...new Set(areas.flatMap(({name}) => name.split('-')
+  .map(part => part.replace(/\s*\([^)]*\)/g, ''))))];
+const cityOnly = /^(?:new york(?: city)?|nyc?|manhattan|brooklyn|queens|(?:the )?bronx|staten island)(?:,? (?:new york|ny))?$/i;
+function confirmsArea(heard, pending) {
+  if (confirmsReadback(heard)) return true;
+  const repeated = /^(?:yes|yeah|yep)[\s,.]+(.+?)[.!]*$/i.exec(heard)?.[1].toLowerCase();
+  const place = pending.toLowerCase();
+  return repeated === place || repeated === place.split(/,|\s+in\s+/)[0].trim();
+}
+function spokenArea(heard, extracted, target) {
+  if (target !== 'area') return extracted || '';
+  const text = heard.replace(/^(?:(?:uh+|um+|well|no|actually|yes|yeah|sorry|i meant|it['’]s|the job is in)\b[\s,.!]*)+/i, '')
+    .replace(/[.!]+$/, '').trim();
+  if (!text || /[?]|\b(?:not|instead of|or|don't know|not sure)\b/i.test(text) || confirmsReadback(text)) return '';
+  const spelling = /^(?:spelled\s+)?([a-z](?:[\s,-]+[a-z]\b){2,})(?:,? (?:in )?(New York|Manhattan))?$/i.exec(text);
+  if (spelling) {
+    const letters = spelling[1].replace(/[^a-z]/gi,'').toLowerCase();
+    const place = neighborhoods.find(name => name.toLowerCase().replace(/[^a-z]/g,'') === letters)
+      || letters[0].toUpperCase() + letters.slice(1);
+    return place + (spelling[2] ? ', ' + spelling[2] : '');
+  }
+  // Keep the neighborhood even if the extractor only offered the city.
+  if (/^[a-z][a-z'’.-]*(?: [a-z][a-z'’.-]*){0,3}(?:,\s*| in )(?:new york(?: city)?|manhattan|brooklyn|queens|nyc)$/i.test(text)) return text;
+  const knownPlace = neighborhoods.find(name => name.toLowerCase() === text.toLowerCase());
+  if (extracted || knownPlace) return extracted || knownPlace;
+  if (/^(?:nope|wrong|incorrect|negative|sorry|pardon|what|right|okay)$/i.test(text)) return '';
+  return /^[A-Z][a-z'’-]+(?: [A-Z][a-z'’-]+){0,3}$/.test(text) ? text : '';
+}
+const introduction = 'Thanks for calling Wendy Plumbing and Electrical. This is Wendy, your AI receptionist.';
 Object.assign(questions, {
   scope: "What's happening at the property?",
   name: 'Who should the technician ask for?',
@@ -50,32 +82,71 @@ const callerLines = {
   estimate: 'We have not received a quote yet.',
 };
 
-export class ReceptionError extends Error {}
+export async function synthesizeSpeech(text, caller, signal) {
+  const response = await fetch('/api/receptionist/speech', {method:'POST', signal,
+    headers:{'Content-Type':'application/json'}, body:JSON.stringify({text, caller})});
+  if (!response.ok) throw Error('Speech synthesis is unavailable. Retry this step.');
+  return response.json();
+}
 
-async function remote(origin, path, data) {
-  const operation = {'/listen':'Speech recognition', '/speak':'Speech synthesis', '/api/chat':'The intake language model'}[path];
-  try {
-    const response = await fetch(new URL(path, origin), {method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(data), signal:AbortSignal.timeout(90000)});
-    if (!response.ok) throw Error('upstream HTTP ' + response.status);
-    return await response.json();
-  } catch (cause) {
-    throw new ReceptionError(operation + ' is unavailable. Retry this step.', {cause});
+// Prepare the next audio session while the current question is being spoken.
+export function createReceptionistTurn(report = () => {}) {
+  const lifetime = new AbortController();
+  let prepared;
+  function warmAudio() {
+    if (prepared || lifetime.signal.aborted) return;
+    const session = openTranscriptionSession(lifetime.signal);
+    prepared = session;
+    session.catch(() => { if (prepared === session) prepared = undefined; });
   }
+  async function listen(audio, signal, question, target, confirmingArea) {
+    signal.throwIfAborted();
+    report('Transcribing and updating the work order on this device…');
+    const sessionPromise = prepared || openTranscriptionSession(signal);
+    prepared = undefined;
+    // Keep the question out of the transcription prompt for short confirmations.
+    if (target === 'followupPreference' || confirmingArea) {
+      const transcript = await transcribeSegment(audio, signal, sessionPromise);
+      return {transcript, updateWorkOrder:[]};
+    }
+    const session = await sessionPromise;
+    try {
+      const prompt = [
+        'Transcribe only the caller audio verbatim in English. For silence use an empty transcript.',
+        'Supply updateWorkOrder arguments for facts the caller explicitly states. Use a short exact quote from the transcript for each value. Omit missing, uncertain or declined fields. For no updates use an empty array.',
+        'name is the caller’s own name, scope includes both the requested action and what needs work, area is the job neighborhood and city. A preferred callback is not a confirmed site visit.',
+        target === 'area' ? 'Listen for a neighborhood name or spelled letters. Local spellings include ' + neighborhoods.join(', ') + '. Other places are possible. Preserve uncertainty; never substitute a nearby name or drop the neighborhood and keep only the city.' : '',
+        'The receptionist asked about ' + labels[target] + ': ' + question,
+      ].join('\n');
+      const raw = await session.prompt([{role:'user',content:[
+        {type:'text',value:prompt}, {type:'audio',value:audio},
+      ]}], {signal,responseConstraint:audioTurnSchema});
+      const result = JSON.parse(raw);
+      if (typeof result?.transcript !== 'string' || !Array.isArray(result.updateWorkOrder))
+        throw Error('Could not read the caller’s reply. Retry this step.');
+      return result;
+    } finally {
+      session.destroy();
+    }
+  }
+  async function run(data, signal) {
+    if (data.op === 'voice') {
+      signal.throwIfAborted();
+      if (data.next) warmAudio();
+      report('Preparing the spoken reply…');
+      return synthesizeSpeech(data.text, false, signal);
+    }
+    return receptionistTurn(data, signal, {listen, speak:synthesizeSpeech});
+  }
+  run.close = () => lifetime.abort();
+  return run;
 }
-const voice = (path, body) => remote(process.env.RECEPTION_SPEECH_ORIGIN || 'http://127.0.0.1:4186', path, body);
-async function chat(prompt, format, limit) {
-  const body = {model: process.env.RECEPTION_MODEL || 'folio-gemma', stream:false,
-    messages:[{role:'user', content:prompt}], options:{temperature:0, num_predict:limit, num_ctx:4096}};
-  if (format) body.format = format;
-  const result = await remote(process.env.OLLAMA_ORIGIN || 'http://127.0.0.1:11504', '/api/chat', body);
-  if (typeof result?.message?.content !== 'string') throw new ReceptionError('The intake language model returned an empty response. Retry this step.');
-  return result.message.content.trim();
-}
+
 const unknown = /\b(?:not sure|do not know|don't know|not (?:yet )?agreed|haven't agreed|have not agreed|not (?:yet )?(?:scheduled|booked)|rather not|prefer not|no idea|will (?:check|send|confirm)|get back to you|to be (?:decided|confirmed))\b/i;
-const extractionSchema = {type:'object',properties:{
-  facts:{type:'array',maxItems:6,items:{type:'object',properties:{field:{type:'string',enum:Object.keys(labels)},value:{type:'string'}},required:['field','value']}},
-},required:['facts']};
+const audioTurnSchema = {type:'object',properties:{
+  transcript:{type:'string'},
+  updateWorkOrder:{type:'array',maxItems:6,items:{type:'object',properties:{field:{type:'string',enum:Object.keys(labels)},value:{type:'string'}},required:['field','value']}},
+},required:['transcript','updateWorkOrder']};
 const cues = {
   followupPreference: /call me (?:back|at|on|after|before|next|tomorrow)|call back|callback|come (?:by|out|(?:and )?(?:take a )?look)|site visit|stop by/i,
   callbackNumber: /phone number|callback number|reach me at/i,
@@ -101,7 +172,7 @@ const bareDate = new RegExp('^(?:(?:by|on|around) )?(?:' + month + '(?: (?:the )
   '|first|second|third|fourth|fifth|tenth|fifteenth))?(?:,? [0-9]{4})?|(?:next |this )?' +
   weekday + '|tomorrow|today|next (?:week|month)|(?:the )?end of ' + month + ')$', 'i');
 
-// Whisper sometimes transcribes line tones as captions or loops a short phrase.
+// Speech recognition sometimes transcribes line tones as captions or loops a short phrase.
 function callerSpeech(raw) {
   const text = raw.replace(/\[[^\]]*\]|\((?:buzz(?:er|ing)?|music|silence|ringing|noise|inaudible)\)/gi, ' ').replace(/\s+/g,' ').trim();
   const words = text.toLowerCase().replace(/[^a-z0-9' ]+/g,' ').trim().split(/\s+/).join(' ');
@@ -128,6 +199,12 @@ export function verifiedChanges(heard, target, items) {
   if (!heard || /^(?:hi|hello|hey|okay|yeah|yes|uh|um)[.!?]*$/i.test(heard)) return {};
   const sentences = heard.split(/(?<=[.!?])\s+|,\s+(?=(?:my|our|the)\s)|\s+but\s+/i);
   const proposed = supportedFacts(heard, items);
+  const nameOnly = /^(?:(?:Hi|Hello|Hey)[,.!]?\s+)?(?:I'm|I’m|I am|My name is|This is) ([A-Z][a-z'-]+(?: [A-Z][a-z'-]+){0,2})[.!]?$/i;
+  if (target === 'scope') {
+    const name = nameOnly.exec(heard)?.[1];
+    if (name && !unknown.test(heard) && name.split(' ').every(part => /^[A-Z]/.test(part)))
+      return {name};
+  }
   // Explicit introductions can supply several fields in one answer.
   for (const sentence of sentences) {
     if (unknown.test(sentence) || /[?]/.test(sentence)) continue;
@@ -163,7 +240,20 @@ export function verifiedChanges(heard, target, items) {
     if (id === 'name' && !value) continue;
     if (id === 'address' && !/\b\d+\s+\w+/i.test(answer)) continue;
     const preserve = ['followupPreference','scope','start','finish','pressure','leak','breaker','panel','visit','coordinator','survey','estimate'];
-    const candidate = preserve.includes(id) && evidence ? evidence : value;
+    let candidate = preserve.includes(id) && evidence ? evidence : value;
+    if (id === 'area' && target === 'area' && value) {
+      const place = heard.replace(/^(?:(?:uh+|um+|well)[,\s]+)+/i,'').replace(/[.!]+$/,'');
+      if (/^[A-Z][\w'-]*(?: [A-Z][\w'-]*){0,3},\s*[A-Z][\w'-]*(?: [A-Z][\w'-]*){0,3}$/.test(place))
+        candidate = place;
+    }
+    if (id === 'scope' && candidate && proposed.name) {
+      const intro = /^(?:(?:hi|hello|hey)[\s,.!]+)?(?:my name is|this is|i am|i['’]m)\s+/i.exec(candidate);
+      const afterIntro = intro && candidate.slice(intro[0].length);
+      if (afterIntro && afterIntro.toLowerCase().startsWith(proposed.name.toLowerCase())) {
+        const work = afterIntro.slice(proposed.name.length).replace(/^[\s,.!]+(?:and\s+)?/i,'');
+        if (work) candidate = work;
+      }
+    }
     if (candidate) Object.assign(checked, supportedFacts(answer, [{field:id,value:candidate}]));
   }
   const requested = sentences.find(line =>
@@ -174,78 +264,96 @@ export function verifiedChanges(heard, target, items) {
   if (direct) return {[target]:direct};
   return checked;
 }
-async function interpret(heard, target, question) {
-  if (!heard) return {};
-  const direct = directReply(heard, target);
-  if (direct) return {[target]:direct};
-  const prompt = [
-    'Extract information from a renovation caller. The last question was: ' + (question || questions[target]),
-    'Only extract facts explicitly answered, including volunteered facts about other fields. Copy a short EXACT substring for every value. Never infer. Unknown or declined information gets no entry. A proposed visit is not an agreed visit. Use only the personal name for name, and only the place for area.',
-    JSON.stringify(labels), 'Caller said: ' + JSON.stringify(heard),
-  ].join('\n');
-  const raw = await chat(prompt, extractionSchema, 420);
-  let items;
-  try {
-    items = JSON.parse(raw)?.facts;
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-  }
-  const changes = verifiedChanges(heard, target, Array.isArray(items) ? items : []);
-  if (changes[target] || unknown.test(heard)) return changes;
-  // A short conversational answer often has no field label. Ask for just that answer,
-  // using the actual preceding question, independently of the general form extractor.
-  const schema = {type:'object',properties:{answer:{type:'string'}},required:['answer']};
-  const focused = await chat([
-    'Question: ' + (question || questions[target]), 'Customer: ' + JSON.stringify(heard),
-    'Does this reply supply the ' + labels[target] + '? Copy the exact answer from the customer, including negation.',
-    'A short phrase is sufficient. An unrelated reply, an unanswered question or uncertainty gets an empty string.',
-  ].join('\n'), schema, 100);
-  let answer;
-  try { answer = JSON.parse(focused)?.answer; } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-  }
-  if (typeof answer !== 'string') throw new ReceptionError('The intake model could not read this reply. Retry the answer.');
-  return {...changes, ...verifiedChanges(heard, target, [{field:target, value:answer}])};
-}
 function pickFacts(input) {
   return Object.fromEntries(Object.entries(input || {}).filter(([id, value]) =>
     Object.hasOwn(labels, id) && typeof value === 'string' && value.trim() && value.length <= 450));
 }
 
-export async function receptionistTurn(data) {
+export async function receptionistTurn(data, signal, {listen, speak}) {
   const {op, target, callerId} = data;
   if (op === 'caller' && Object.hasOwn(callerLines, target)) {
-    const text = data.text ?? callerLines[target];
+    const text = data.text ?? ((data.pendingFollowup && target === 'followupPreference' || data.pendingArea && target === 'area') ? "Yes, that's right." : callerLines[target]);
     if (typeof text !== 'string' || !text.trim() || text.length > 400) throw Error('Invalid caller reply.');
-    return voice('/speak', {text, caller:true});
+    return speak(text, true, signal);
   }
   const known = pickFacts(data.known);
   const deferred = new Set((data.deferred || []).filter(id => Object.hasOwn(labels, id)));
   const attempts = {...data.attempts};
+  const started = new Date(data.startedAt || Date.now());
+  if (!Number.isFinite(started.getTime())) throw Error('Invalid call date.');
+  const pending = target === 'followupPreference' && typeof data.pendingFollowup === 'string' &&
+    data.pendingFollowup.length <= 450 ? data.pendingFollowup : '';
+  let pendingArea = typeof data.pendingArea === 'string' && data.pendingArea.length <= 160 ? data.pendingArea : '';
+  let pendingFollowup = '', followupQuestion = '', areaQuestion = '';
   let heard = '', changes = {};
   if (op === 'answer') {
-    if (!Object.hasOwn(labels, target) || typeof data.audio !== 'string' || !data.audio.length || data.audio.length > 320000)
+    if (!Object.hasOwn(labels, target) || !(data.audio instanceof Blob) || !data.audio.size)
       throw Error('Invalid caller audio.');
-    ({heard} = await voice('/listen', {audio:data.audio}));
-    heard = callerSpeech(heard);
-    changes = await interpret(heard, target, typeof data.question === 'string' ? data.question.slice(0, 220) : '');
+    const result = await listen(data.audio, signal, data.question || questions[target], target, target === 'area' && !!pendingArea);
+    signal.throwIfAborted();
+    heard = callerSpeech(result.transcript);
+    changes = verifiedChanges(heard, target, result.updateWorkOrder);
+    attempts[target] = (Number(attempts[target]) || 0) + 1;
+    if (target === 'area' && pendingArea && confirmsArea(heard, pendingArea)) {
+      changes.area = pendingArea;
+      pendingArea = '';
+    } else if (target === 'area' || changes.area) {
+      const candidate = spokenArea(heard, changes.area, target);
+      delete changes.area;
+      pendingArea = '';
+      const place = candidate.split(/,|\s+in\s+/i)[0].trim();
+      const unclearNY = /(?:,|\bin)\s*(?:New York|Manhattan)\b/i.test(candidate)
+        && !neighborhoods.some(name => name.toLowerCase() === place.toLowerCase());
+      if (candidate && !cityOnly.test(candidate) && candidate.length <= 160
+          && !(unclearNY && (attempts.area || 0) < 2)) {
+        pendingArea = candidate;
+        attempts.area = 0;
+      } else {
+        areaQuestion = 'Could you repeat or spell the neighborhood name?';
+      }
+    }
+    if (pending && confirmsFollowup(heard, pending, started)) {
+      changes.followupPreference = pending;
+    } else {
+      const preference = target === 'followupPreference' ? heard : changes.followupPreference;
+      if (preference || pending) {
+        delete changes.followupPreference;
+        pendingFollowup = preference && !unknown.test(preference) ? followupDate(preference, started) || '' : '';
+        if (pendingFollowup) {
+          followupQuestion = 'For the follow-up, I have ' + pendingFollowup + '. Is that right?';
+          attempts.followupPreference = 0;
+        } else if (pending && attempts[target] < 2 &&
+            /^(?:[.,!\s]*|pardon[.!]?|sorry[.!]?|what[?]?)$/i.test(heard)) {
+          pendingFollowup = pending;
+          followupQuestion = 'Did I get that right: ' + pending + '?';
+        } else {
+          followupQuestion = 'Which day should I put down for the follow-up?';
+        }
+      }
+    }
     Object.assign(known, changes);
     for (const field of Object.keys(changes)) deferred.delete(field);
-    attempts[target] = (Number(attempts[target]) || 0) + 1;
-    if (!known[target] && (unknown.test(heard) || attempts[target] >= 2)) deferred.add(target);
+    if (!known[target] && !(target === 'area' && pendingArea) && !pendingFollowup && (unknown.test(heard) || attempts[target] >= 2)) deferred.add(target);
     if (/\b(?:call me back|call me later|have to go|got to go|need to go|can't talk)\b/i.test(heard)) {
+      pendingArea = '';
       for (const id of relevantFields(known, callerId)) {
         if (!known[id] && id !== 'callbackNumber') deferred.add(id);
       }
     }
   } else if (op !== 'start') throw Error('Invalid intake action.');
-  const next = nextField(known, [...deferred], callerId);
+  const next = pendingFollowup ? 'followupPreference' : pendingArea ? 'area' : nextField(known, [...deferred], callerId);
   const acknowledge = next && target === 'scope' && unknown.test(heard) ? "That's okay. The technician can take a look. " : '';
   let reply;
-  if (!next) reply = "Thank you. I'll pass your request to the technician.";
-  else if (op === 'start' && next === 'scope') reply = greeting;
+  if (op === 'start') reply = introduction + ' ' + (next === 'scope' && !known.name ? "What's your name, and how can I help you today?" :
+    next ? questions[next] : 'We already have your intake details. Thank you for calling.');
+  else if (!next) reply = deferred.has('followupPreference')
+    ? "Thank you. I'll let the technician know your callback time is still open."
+    : "Thank you. I'll pass your request to the technician.";
+  else if (followupQuestion && next === 'followupPreference') reply = followupQuestion;
+  else if (next === 'area' && pendingArea) reply = 'I heard ' + pendingArea + '. Is that the right neighborhood?';
+  else if (next === 'area' && areaQuestion) reply = areaQuestion;
+  else if (next === 'scope' && changes.name) reply = 'Thanks, ' + changes.name + '. How can I help you today?';
   else if (next === target) reply = clarifications[next];
   else reply = acknowledge + questions[next];
-  const {audio} = await voice('/speak', {text:reply});
-  return {heard, changes, next, reply, audio, attempts, deferred:[...deferred]};
+  return {heard, changes, next, reply, attempts, pendingFollowup, pendingArea, deferred:[...deferred]};
 }

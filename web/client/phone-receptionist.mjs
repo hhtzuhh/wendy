@@ -1,3 +1,8 @@
+import {createReceptionistTurn, synthesizeSpeech} from '../receptionist.mjs';
+import {prepareAudioModel} from '../assistant/call-inference.mjs';
+export {prepareAudioModel, audioModelStatus} from '../assistant/call-inference.mjs';
+import {decodePhone, wav} from '../assistant/call-audio.mjs';
+
 // Twilio owns its microphone and remote tracks. Only synthesized speech feeds the AI uplink.
 export class ReceptionistInput {
   session = null;
@@ -42,32 +47,13 @@ export class CallPlayback {
   }
 }
 
-export function encodePhone(pcm, rate) {
-  const bytes = [];
-  for (let i = 0; i < pcm.length; i += rate / 8000) {
-    const end = Math.min(pcm.length, Math.floor(i + rate / 8000));
-    let sum = 0;
-    for (let j = Math.floor(i); j < end; j++) sum += pcm[j];
-    let sample = Math.round(32767 * sum / Math.max(1, end - Math.floor(i)));
-    const sign = sample < 0 ? 128 : 0;
-    sample = Math.min(32635, Math.abs(sample)) + 132;
-    const exp = Math.max(0, Math.floor(Math.log2(sample)) - 7);
-    bytes.push(255 ^ (sign | (exp << 4) | ((sample >> (exp + 3)) & 15)));
-  }
-  let data = '';
-  for (const byte of bytes) data += String.fromCharCode(byte);
-  return btoa(data);
-}
-async function api(data, signal) {
-  const res = await fetch('/api/receptionist', {method:'POST', headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});
-  const packet = await res.json();
-  if (!res.ok) throw Error(packet.error || 'The receptionist is unavailable.');
-  return packet;
-}
-
 export class PhoneReceptionist {
-  constructor({report, render, complete, failed, callerId}) {
+  constructor({report, render, complete, failed, callerId, runTurn = createReceptionistTurn(report), synthesize = synthesizeSpeech}) {
+    this.runTurn = runTurn;
+    this.synthesize = synthesize;
+    this.prompts = new Map();
     this.callerId = callerId;
+    this.startedAt = new Date().toISOString();
     this.report = report;
     this.render = render;
     this.complete = complete;
@@ -80,6 +66,7 @@ export class PhoneReceptionist {
     this.deferred = [];
   }
   async prepare() {
+    await prepareAudioModel(this.abort.signal, percent => this.report('Downloading Gemini Nano · ' + percent + '%'));
     await this.context.resume();
     await this.context.audioWorklet.addModule('/phone-capture.js');
   }
@@ -96,6 +83,43 @@ export class PhoneReceptionist {
     this.capture?.disconnect();
     this.capture?.port.close();
     this.capture = null;
+    clearTimeout(this.listenTimer);
+  }
+  playAudio(audio, target, ended) {
+    const pcm = decodePhone(audio);
+    const buffer = this.context.createBuffer(1, pcm.length, 8000);
+    buffer.getChannelData(0).set(pcm);
+    const speaker = this.context.createBufferSource();
+    speaker.buffer = buffer;
+    speaker.connect(target);
+    speaker.onended = () => {
+      speaker.disconnect();
+      if (!this.abort.signal.aborted) ended?.();
+    };
+    speaker.start();
+    return speaker;
+  }
+  async sayPrompt(text, stillNeeded) {
+    try {
+      let audio = this.prompts.get(text);
+      if (!audio) {
+        audio = this.synthesize(text, false, this.abort.signal);
+        this.prompts.set(text, audio);
+        audio.catch(() => this.prompts.delete(text));
+      }
+      const packet = await audio;
+      if (stillNeeded() && !this.abort.signal.aborted)
+        this.promptSpeaker = this.playAudio(packet.audio, this.uplink, () => { this.promptSpeaker = null; });
+    } catch {
+      // A courtesy prompt must never interrupt the caller’s turn.
+    }
+  }
+  stopPrompt() {
+    if (!this.promptSpeaker) return;
+    this.promptSpeaker.onended = null;
+    this.promptSpeaker.stop();
+    this.promptSpeaker.disconnect();
+    this.promptSpeaker = null;
   }
   listen() {
     this.stopListening();
@@ -105,51 +129,94 @@ export class PhoneReceptionist {
     this.source.connect(capture);
     capture.connect(this.context.destination); // This worklet outputs silence.
     this.report('Listening to the caller…');
+    let detected = false;
+    const listening = () => capture === this.capture && !this.abort.signal.aborted;
+    this.listenTimer = setTimeout(() => {
+      if (!listening() || detected) return;
+      this.report('Waiting for speech from the caller’s phone…');
+      void this.sayPrompt("I didn't hear you. Could you say that again?", () => listening() && !detected);
+    }, 8000);
     capture.port.onmessage = ({data}) => {
-      if (capture !== this.capture || !data.pcm || this.abort.signal.aborted) return;
+      if (!listening()) return;
+      if (data.speaking || data.pcm) {
+        detected = true;
+        clearTimeout(this.listenTimer);
+        this.stopPrompt();
+      }
+      if (data.speaking) this.report('Hearing the caller…');
+      if (!data.pcm) return;
       this.stopListening();
       void this.process({op:'answer', target:this.packet.next, question:this.packet.reply,
-        known:this.facts, attempts:this.packet.attempts, deferred:this.deferred,
-        audio:encodePhone(data.pcm,this.context.sampleRate)});
+        pendingArea:this.packet.pendingArea, pendingFollowup:this.packet.pendingFollowup, known:this.facts, attempts:this.packet.attempts, deferred:this.deferred,
+        audio:wav(data.pcm,this.context.sampleRate)});
     };
   }
-  async process(input) {
-    const signal = this.abort.signal;
+  async process(input, resolved, allowHold = true) {
+    const attempt = this.activeAttempt = {};
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, this.abort.signal]);
+    const answering = input.op === 'answer';
+    let waiting = true;
+    const hold = answering && allowHold && setTimeout(() => {
+      void this.sayPrompt('One moment, please.', () => waiting && !signal.aborted);
+    }, 3500);
+    const deadline = setTimeout(() => controller.abort(new Error('The receptionist timed out. Retry this step.')), 45000);
+    let onAbort;
     try {
-      this.report(input.op === 'start' ? 'AI is answering…' : 'Checking the intake form…');
-      const packet = await api({...input,callerId:this.callerId},signal);
-      if (signal.aborted) return;
-      this.packet = packet;
-      Object.assign(this.facts,packet.changes);
-      this.deferred = packet.deferred;
-      if (packet.heard) this.transcript.push('Customer: '+packet.heard);
-      this.transcript.push('AI receptionist: '+packet.reply);
-      this.render(packet,this.facts);
-      const raw = atob(packet.audio);
-      const buffer = this.context.createBuffer(1,raw.length,8000);
-      const pcm = buffer.getChannelData(0);
-      for (let i=0;i<raw.length;i++) {
-        const value = 255 ^ raw.charCodeAt(i);
-        const mag = (((value & 15)*8+132) << ((value>>4)&7))-132;
-        pcm[i] = (value & 128 ? -mag : mag)/32768;
+      if (!answering) this.report('AI is answering…');
+      const interrupted = new Promise((_, reject) => {
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener('abort', onAbort, {once:true});
+      });
+      if (!resolved) {
+        resolved = await Promise.race([interrupted,
+          this.runTurn({...input,startedAt:this.startedAt,callerId:this.callerId},signal)]);
+        signal.throwIfAborted();
+        this.packet = resolved;
+        Object.assign(this.facts,resolved.changes);
+        this.deferred = resolved.deferred;
+        if (resolved.heard) this.transcript.push('Customer: '+resolved.heard);
+        this.render(resolved,this.facts);
       }
-      const speaker = this.context.createBufferSource();
-      speaker.buffer = buffer;
-      speaker.connect(this.uplink);
-      speaker.onended = () => {
-        speaker.disconnect();
-        if (signal.aborted) return;
+      const packet = resolved;
+      const {audio} = await Promise.race([interrupted,
+        this.runTurn({op:'voice',text:packet.reply,next:packet.next},signal)]);
+      waiting = false;
+      if (this.promptSpeaker) {
+        await Promise.race([interrupted, new Promise(resolve =>
+          this.promptSpeaker.addEventListener('ended', resolve, {once:true}))]);
+      }
+      signal.throwIfAborted();
+      this.transcript.push('AI receptionist: '+packet.reply);
+      this.report('AI speaking to the caller…');
+      this.playAudio(audio, this.uplink, () => {
         if (packet.next) this.listen();
         else this.complete();
-      };
-      this.report('AI speaking to the caller…');
-      speaker.start();
+      });
     } catch (error) {
-      if (!signal.aborted) this.failed(error.message, () => this.process(input));
+      if (this.abort.signal.aborted) return;
+      this.stopPrompt();
+      const retry = () => {
+        this.stopListening();
+        this.stopPrompt();
+        return this.process(input, resolved, false);
+      };
+      this.failed(error.message, retry);
+      if (answering) {
+        void this.sayPrompt("I'm having trouble processing that reply.",
+          () => this.activeAttempt === attempt);
+      }
+    } finally {
+      waiting = false;
+      clearTimeout(hold);
+      clearTimeout(deadline);
+      signal.removeEventListener('abort', onAbort);
     }
   }
   close() {
     this.abort.abort();
+    this.runTurn.close?.();
+    this.stopPrompt();
     this.stopListening();
     void this.context.close();
   }
