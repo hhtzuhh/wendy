@@ -1,13 +1,16 @@
-:root{font-family:"DM Sans",-apple-system,BlinkMacSystemFont,sans-serif;color:#182d39;background:#f3f6f9}*{box-sizing:border-box}body{margin:0}main{max-width:760px;margin:auto;padding:52px 20px}header{border-left:5px solid #ef9257;padding-left:18px;margin-bottom:28px}.wordmark{color:#176255;font-weight:700}h1{font-size:clamp(2rem,5vw,3rem);margin:4px 0}h2{font-size:1.25rem;margin:0 0 16px}section{background:white;border:1px solid #cdd9df;border-radius:10px;padding:24px;margin:14px 0}.row{display:flex;gap:10px;flex-wrap:wrap}input,button{font:inherit;border-radius:6px;padding:10px 14px}input{border:1px solid #9cacb4;min-width:0;flex:1}label{display:block;margin-bottom:6px}button{cursor:pointer;border:1px solid #155b50;color:white;background:#155b50;font-weight:600}button:disabled{cursor:default;opacity:.45}.secondary{color:#24524c;background:white}.end{background:#7e3634;border-color:#7e3634}dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;color:#435c6b;margin:22px 0 0}dd{margin:0}#call-status{font-size:1.25rem}#message{color:#812c27;overflow-wrap:anywhere}button:focus-visible,input:focus-visible{outline:3px solid #e88a50;outline-offset:2px}
-body.embedded {background:#fffefa;}
+:root{color-scheme:dark;font-family:"DM Sans",-apple-system,BlinkMacSystemFont,sans-serif;color:#edf3ff;background:#0a101d}*{box-sizing:border-box}body{margin:0}main{max-width:760px;margin:auto;padding:52px 20px}header{border-left:5px solid #ffcb67;padding-left:18px;margin-bottom:28px}.wordmark{color:#ffcb67;font-weight:700}h1{font-size:clamp(2rem,5vw,3rem);margin:4px 0}h2{font-size:1.25rem;margin:0 0 16px}section{background:#111c2c;border:1px solid #2e4058;border-radius:10px;padding:24px;margin:14px 0}.row{display:flex;gap:10px;flex-wrap:wrap}input,button{font:inherit;border-radius:6px;padding:10px 14px}input{color:#edf3ff;background:#0a101d;border:1px solid #485d78;min-width:0;flex:1}label{display:block;margin-bottom:6px}button{cursor:pointer;border:1px solid #a3caff;color:#091221;background:#a3caff;font-weight:600}button:disabled{cursor:default;opacity:.45}.secondary{color:#b9d7ff;background:#111c2c}.end{color:#ffe7e4;background:#67303b;border-color:#67303b}dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 18px;color:#acbbcf;margin:22px 0 0}dd{margin:0}#call-status{font-size:1.25rem}#message{color:#ffafa9;overflow-wrap:anywhere}button:focus-visible,input:focus-visible{outline:3px solid #ffcb67;outline-offset:2px}
+body.embedded {background:#111c2c;}
 .embedded main {padding:8px 14px;}
 .embedded header,.embedded #workspace-link,.embedded #phone-dialogue,.embedded #phone-facts,.embedded #phone-intake h2 {display:none;}
 .embedded section {margin:0; padding:10px 0; border:0; border-radius:0; background:transparent;}
-.embedded section+section {border-top:1px solid #dce3d9;}
+.embedded section+section {border-top:1px solid #2e4058;}
 .embedded h2 {font-size:1rem; margin:0 0 6px;}
 .embedded p,.embedded dl {margin:6px 0;}
 
 #audio-source{border:0;padding:0;margin:14px 0}
 #audio-source legend{padding:0;margin-bottom:6px;font-weight:600}
 #audio-source small{display:block;margin-top:6px}
-.source[aria-pressed="false"]{background:transparent;color:#24524c}
+.source[aria-pressed="false"]{background:transparent;color:#b9d7ff}
+
+a {color:#a3caff}
+select {background:#19263a;color:#edf3ff;border:1px solid #485d78;border-radius:6px;padding:6px}

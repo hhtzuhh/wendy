@@ -1,5 +1,7 @@
 import {defaultTemplate} from './case-fields.mjs';
 
+export const sampleWorkspaceTitle = 'Manhattan service calls · sample data';
+
 const extraFields = [
   {id:'material', label:'Material', question:'Which material and specification were quoted?'},
   {id:'priceUnit', label:'Price unit', question:'What unit is this material sold in?'},
@@ -45,7 +47,7 @@ export function analyticsExample() {
     ['Robin','West Village','2026-11-18','1.29','92 Perry St, West Village, New York, NY 10014'], ['Taylor','Chelsea','2026-11-21','0.79','145 W 21st St, Chelsea, New York, NY 10011'],
   ];
   return {
-    title:'Manhattan service calls · sample data', notes:[], job:null, selection:null,
+    title:sampleWorkspaceTitle, notes:[], job:null, selection:null,
     tools:[
       {id:'sample-area-counts',title:'Neighborhood coverage',code:'const render = '+areaCounts.toString()},
       {id:'sample-cable-prices',title:'Cable unit prices',code:'const render = '+cablePrices.toString()},

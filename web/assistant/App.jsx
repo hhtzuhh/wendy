@@ -17,10 +17,10 @@ import {
   FileText,
   Folder,
   Layers2,
-  Link2,
   Menu,
   MessageSquare,
   NotebookPen,
+  Phone,
   Plus,
   Save,
   Shapes,
@@ -70,26 +70,18 @@ const date = (value) =>
     month: 'short',
     day: 'numeric',
   });
-function Mark() {
-  return (
-    <span className="mark" aria-hidden="true">
-      <i />
-      <i />
-      <i />
-    </span>
-  );
-}
-
 function App() {
   const [session, setSession] = useState(null),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
   const initialRoute = new URLSearchParams(location.hash.slice(1)).get('view');
   const [view, setView] = useState(() =>
-    ['phone','intake','folders','cases'].includes(initialRoute) ? 'cases' :
+    ['phone','intake'].includes(initialRoute) ? 'calls' :
+    ['folders','cases'].includes(initialRoute) ? 'cases' :
     ['notes','tools'].includes(initialRoute) ? initialRoute : 'desk');
-  const [caseTab,setCaseTab] = useState(initialRoute === 'phone' ? 'phone' : initialRoute === 'intake' ? 'intake' : 'folders');
-  const [phoneOpened,setPhoneOpened] = useState(initialRoute === 'phone');
+  const [callMode, setCallMode] = useState(initialRoute === 'intake' ? 'intake' : 'phone');
+  const [phoneOpened, setPhoneOpened] = useState(initialRoute === 'phone');
+  const [simulationOpened, setSimulationOpened] = useState(initialRoute === 'intake');
   const [activeCase,setActiveCase] = useState('');
   const [openTool,setOpenTool] = useState('');
   const [builder,setBuilder] = useState({seed:'',serial:0});
@@ -114,10 +106,11 @@ function App() {
     setOpenTool('');
     go('tools');
   }
-  function chooseCaseTab(tab) {
-    setCaseTab(tab);
-    if (tab === 'phone') setPhoneOpened(true);
-    route(tab);
+  function chooseCallMode(mode) {
+    setCallMode(mode);
+    if (mode === 'phone') setPhoneOpened(true);
+    else setSimulationOpened(true);
+    route(mode);
   }
   function route(target) {
     const hash = new URLSearchParams(location.hash.slice(1));
@@ -176,7 +169,8 @@ function App() {
   function go(v) {
     if (v === 'tools') setOpenTool('');
     setView(v);
-    route(v === 'cases' ? caseTab : v);
+    if (v === 'calls') chooseCallMode(callMode);
+    else route(v === 'cases' ? 'folders' : v);
     setMobileNav(false);
     setError('');
     setNotice('');
@@ -215,11 +209,6 @@ function App() {
       }),
     [key],
   );
-  const share = () =>
-    task('Copy link', async () => {
-      await navigator.clipboard.writeText(location.href);
-      setNotice('Workspace edit link copied.');
-    });
   const create = (e, sample) => {
     e.preventDefault();
     task('Create workspace', async () => {
@@ -241,6 +230,7 @@ function App() {
     return (
       <button
         className={'nav ' + (view === id ? 'active' : '')}
+        aria-current={view === id ? 'page' : undefined}
         onClick={() => go(id)}
       >
         <Icon size={17} />
@@ -264,7 +254,7 @@ function App() {
     <div className="shell">
       <aside className={mobileNav ? 'sidebar open' : 'sidebar'}>
         <div className="brand">
-          <Mark /> Folio{' '}
+          <span className="mark" aria-hidden="true" /> Wendy
           <button
             className="mobile-close"
             aria-label="Close navigation"
@@ -276,6 +266,7 @@ function App() {
         <div className="nav-label">Workspace</div>
         {nav('Assistant', 'desk', Sparkles)}
         {nav('Cases', 'cases', ClipboardList, data?.cases?.length)}
+        {nav('Call desk', 'calls', Phone)}
         {nav('Source notes', 'notes', BookOpen, data?.notes.length)}
         {nav('My tools', 'tools', Shapes, tools.length)}
         <div className="sidebar-bottom">
@@ -323,14 +314,10 @@ function App() {
             <Menu />
           </button>
           <Folder size={15} />
-          <span>Workspace</span>
+          <span className="breadcrumb-label">Workspace</span>
+          <b className="mobile-brand">Wendy</b>
           <ChevronRight size={13} />
           <b>{data?.title || 'Loading'}</b>
-          {data && (
-            <button className="share" onClick={share} disabled={!!busy}>
-              <Link2 size={15} /> Share
-            </button>
-          )}
         </header>
         <div className="content">
           {error && (
@@ -359,7 +346,7 @@ function App() {
                   ? 'Assistant desk'
                   : view === 'notes'
                     ? 'Workspace memory'
-                    : view === 'cases'
+                    : view === 'cases' || view === 'calls'
                       ? 'Field service'
                       : 'Tool library'}
               </div>
@@ -370,7 +357,7 @@ function App() {
                     ? 'Source notes.'
                     : view === 'tools'
                       ? 'My tools.'
-                      : 'Cases.'}
+                      : view === 'calls' ? 'Call desk.' : 'Cases.'}
               </h1>
               {view === 'desk' && (
                 <>
@@ -519,18 +506,24 @@ function App() {
                   </div>
                 </>
               )}
-              {view === 'cases' && <div className="modebar case-tabs" aria-label="Case workflow">
-                {[['folders','Case files'],['phone','Phone call'],['intake','Simulation']].map(([id,label]) =>
-                  <button key={id} className={caseTab === id ? 'selected' : ''} aria-pressed={caseTab === id}
-                    onClick={() => chooseCaseTab(id)}>{label}</button>)}
-              </div>}
               <CalendarProvider key={key} workspaceKey={key}>
-              {phoneOpened && <div hidden={view !== 'cases' || caseTab !== 'phone'}>
-                <PhoneIntake template={data.workOrderTemplate} key={key} workspaceKey={key} folders={data.cases || []} onOpenCase={setActiveCase}
-                  onFiled={(updated,id) => {saved(updated); setActiveCase(id);}}/>
-              </div>}
-              {view === 'cases' && <CaseDesk key={key} workspaceKey={key} data={data}
-                phoneOnly={caseTab !== 'intake'} active={activeCase} setActive={setActiveCase} onSaved={saved}/>}
+                {view === 'cases' && <CaseDesk data={data} workspaceKey={key} section="files"
+                  active={activeCase} setActive={setActiveCase} onSaved={saved}/>}
+                <section aria-label="Call desk" hidden={view !== 'calls'}>
+                  <div className="modebar call-modes" role="group" aria-label="Call mode">
+                    {[['phone', 'Phone call'], ['intake', 'Simulation']].map(([id, label]) =>
+                      <button key={id} className={callMode === id ? 'selected' : ''}
+                        aria-pressed={callMode === id} onClick={() => chooseCallMode(id)}>{label}</button>)}
+                  </div>
+                  {phoneOpened && <div hidden={callMode !== 'phone'}>
+                    <PhoneIntake template={data.workOrderTemplate} workspaceKey={key} folders={data.cases || []}
+                      onOpenCase={setActiveCase} onFiled={(updated,id) => {saved(updated); setActiveCase(id);}}/>
+                  </div>}
+                  {simulationOpened && <div hidden={callMode !== 'intake'}>
+                    <CaseDesk data={data} workspaceKey={key} section="simulation"
+                      active={activeCase} setActive={setActiveCase} onSaved={saved}/>
+                  </div>}
+                </section>
               </CalendarProvider>
               {view === 'notes' && (
                 <>

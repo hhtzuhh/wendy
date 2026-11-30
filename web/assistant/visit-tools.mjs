@@ -11,7 +11,8 @@ export function mapsUrl(address) {
 export async function workOrderCalendar(token, account, clientId, send = fetch) {
   const root = 'https://www.googleapis.com/calendar/v3';
   const headers = {Authorization:'Bearer '+token};
-  const marker = 'Folio work orders ('+clientId+').';
+  const legacyMarker = 'Folio work orders ('+clientId+').';
+  const marker = 'Wendy work orders ('+clientId+').';
   async function findOrCreate() {
     let pageToken, id, owner;
     do {
@@ -23,7 +24,7 @@ export async function workOrderCalendar(token, account, clientId, send = fetch) 
       const page = await response.json();
       for (const item of page.items || []) {
         if (item.primary) owner = item.id;
-        else if (item.description === marker) id ??= item.id;
+        else if (item.description === marker || item.description === legacyMarker) id ??= item.id;
       }
       pageToken = page.nextPageToken;
     } while (pageToken);
@@ -31,7 +32,7 @@ export async function workOrderCalendar(token, account, clientId, send = fetch) 
       throw Error('Connect using the Google account shown in Calendar account.');
     if (id) return {id,owner};
     const created = await send(root+'/calendars',{method:'POST',headers:{...headers,'Content-Type':'application/json'},
-      body:JSON.stringify({summary:'Folio Work Orders',description:marker,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone})});
+      body:JSON.stringify({summary:'Wendy Work Orders',description:marker,timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone})});
     checkCalendarResponse(created, token, 'create the work-order calendar');
     const result = await created.json();
     if (!result.id) throw Error('Google did not return a work-order calendar ID.');

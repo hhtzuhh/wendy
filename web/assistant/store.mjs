@@ -1,3 +1,6 @@
+import {sampleWorkspaceTitle} from './analytics-data.mjs';
+
+const retiredTitle = 'Kitchen faucet replacement';
 export const newKey = () => crypto.randomUUID().replaceAll('-', '');
 export async function request(key, op) {
   const result = await fetch('/api/workspace', {
@@ -33,14 +36,41 @@ export function remember(key, title) {
 }
 export async function openWorkspace() {
   const hash = new URLSearchParams(location.hash.slice(1));
-  const existing = hash.get('w') || localStorage.getItem('folio.workspace');
-  if (existing) {
-    const data = await request(existing);
-    remember(existing, data.title);
-    return { key: existing, data };
+  const linked = hash.get('w');
+  const last = localStorage.getItem('folio.workspace');
+  const recent = recentWorkspaces();
+  // Old browser profiles only stored the title. Verify the sample before
+  // removing its shortcut so a user-created workspace with that name survives.
+  const oldSamples = new Set();
+  for (const entry of recent.filter(item => item.title === retiredTitle)) {
+    try {
+      const data = await request(entry.key);
+      if (data.job && data.title === entry.title) oldSamples.add(entry.key);
+    } catch {
+      // Keep the shortcut if this server cannot identify the workspace.
+    }
   }
-  const key = newKey();
-  const data = await request(key, { type: 'create', sample: true });
+  const visible = recent.filter(entry => !oldSamples.has(entry.key));
+  if (oldSamples.size) localStorage.setItem('folio.recent', JSON.stringify(visible));
+
+  const sampleKey = visible.find(entry => entry.title === sampleWorkspaceTitle)?.key;
+  let key = linked || last;
+  if (!key || (!linked && oldSamples.has(key))) {
+    key = sampleKey;
+  }
+  let data;
+  if (key) {
+    data = await request(key);
+    if (data.job && data.title === retiredTitle) {
+      if (linked) return {key, data};
+      key = sampleKey;
+      if (key) data = await request(key);
+    }
+  }
+  if (!key) {
+    key = newKey();
+    data = await request(key, { type: 'create', sample: 'analytics' });
+  }
   remember(key, data.title);
   return { key, data };
 }

@@ -101,7 +101,7 @@ test('work orders use an app-created secondary calendar and reuse it on reconnec
     if (options.method !== 'POST') return Response.json({items});
     assert.ok(url.endsWith('/calendars'));
     const calendar = JSON.parse(options.body);
-    assert.equal(calendar.summary,'Folio Work Orders');
+    assert.equal(calendar.summary,'Wendy Work Orders');
     items.push({...calendar,id:'work-calendar'});
     created++;
     return Response.json({id:'work-calendar'});
@@ -110,6 +110,9 @@ test('work orders use an app-created secondary calendar and reuse it on reconnec
   assert.equal(created,0);
   const result = await workOrderCalendar('test',owner,'client',send);
   assert.deepEqual(result,{id:'work-calendar',owner});
+  assert.deepEqual(await workOrderCalendar('test',owner,'client',send),result);
+  assert.equal(created,1);
+  items.at(-1).description = 'Folio work orders (client).';
   assert.deepEqual(await workOrderCalendar('test',owner,'client',send),result);
   assert.equal(created,1);
 });

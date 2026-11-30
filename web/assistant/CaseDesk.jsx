@@ -190,7 +190,7 @@ function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, te
   );
 }
 
-export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setActive }) {
+export function CaseDesk({ data, workspaceKey, onSaved, section, active, setActive }) {
   const {scheduleFiledCall} = useWorkspaceCalendar();
   const template = data.workOrderTemplate || defaultTemplate;
   const fields = templateRows(template);
@@ -410,7 +410,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
   }
   return (
     <div className="case-desk">
-      {!phoneOnly && <>
+      {section === 'simulation' ? <>
       <p className="intro">
         Turn a call into a job folder and a checklist for the next visit.
       </p>
@@ -650,8 +650,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
         </section>
       )}
       </>}
-      </>}
-      <CalendarOverview/>
+      </> : <>
       <div className="section-head">
         <h2>Case folders</h2>
         <span>{folders.length} saved</span>
@@ -672,7 +671,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
           </select>
         </label>
       )}
-      {phoneOnly && error && <p role="alert" className="alert">{error}</p>}
+      {error && <p role="alert" className="alert">{error}</p>}
       {currentFolder ? (
         <CaseFolder
           key={currentFolder.id}
@@ -690,6 +689,8 @@ export function CaseDesk({ data, workspaceKey, onSaved, phoneOnly, active, setAc
           Filed calls appear here, grouped by customer and job location.
         </p>
       )}
+      <CalendarOverview/>
+      </>}
     </div>
   );
 }

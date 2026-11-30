@@ -1,15 +1,16 @@
+:root { color-scheme: dark; background: #111c2c; }
 * { box-sizing: border-box; }
-body { margin: 0; color: #25352a; font: 15px/1.5 system-ui, sans-serif; }
+body { margin: 0; color: #edf3ff; font: 15px/1.5 system-ui, sans-serif; }
 main { display: flow-root; padding: 4px; overflow-wrap: anywhere; }
 h2, h3 { margin: 0 0 .5em; font-weight: 650; line-height: 1.2; }
 p { margin: .6em 0; }
-small { color: #526058; }
+small { color: #acbbcf; }
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
-th, td { text-align: left; padding: 8px; border-bottom: 1px solid #d9dfd7; }
-button, input { max-width: 100%; font: inherit; padding: 6px 10px; border: 1px solid #c8cfc5; border-radius: 5px; }
-button { background: #eff3ea; color: #263e31; cursor: pointer; margin: 3px; }
-button:enabled:hover { background: #dce9dd; }
-button:focus-visible { outline: 3px solid #46715e; outline-offset: 1px; }
+th, td { text-align: left; padding: 8px; border-bottom: 1px solid #2e4058; }
+button, input { max-width: 100%; font: inherit; padding: 6px 10px; border: 1px solid #485d78; border-radius: 5px; }
+button { background: #192e48; color: #edf3ff; cursor: pointer; margin: 3px; }
+button:enabled:hover { background: #263d5b; }
+button:focus-visible { outline: 3px solid #ffcb67; outline-offset: 1px; }
 button:disabled { cursor: default; }
 [data-columns] { gap: 6px; }
 .button-matrix {
@@ -21,8 +22,10 @@ table.button-matrix { table-layout: fixed; border-collapse: separate; border-spa
 .button-matrix td { padding: 0; border: 0; }
 .button-matrix button {
   display: grid; place-items: center; width: 100%; aspect-ratio: 1;
-  margin: 0; padding: 0; border-radius: 7px; border: 1px solid #aabaae;
+  margin: 0; padding: 0; border-radius: 7px; border: 1px solid #485d78;
   font-size: 1.55rem; line-height: 1; font-weight: 650;
 }
 .button-matrix button:empty::after { content: '\200b'; }
-.button-matrix button:disabled { background: #e4ece4; color: #263e31; }
+.button-matrix button:disabled { background: #1a283d; color: #edf3ff; }
+
+input { background: #0a101d; color: #edf3ff; }

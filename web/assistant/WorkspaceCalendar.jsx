@@ -69,7 +69,7 @@ export function CalendarProvider({workspaceKey, children}) {
     setConnecting(true);
     try {
       await destination();
-      setStatus('Connected to Folio Work Orders.');
+      setStatus('Work-order calendar connected.');
       refresh(n => n+1);
     } catch (err) {setStatus(err.message);}
     finally {setConnecting(false);}
@@ -150,7 +150,7 @@ export function CalendarOverview() {
       {cal.token && target ? 'Refresh calendar' : 'Connect Google Calendar'}
     </button>
     <p role="status">{cal.status || cal.setupError}</p>
-    {(!cal.token || !target) && <p>Connect to create or open Folio Work Orders and schedule agreed visits there.</p>}
+    {(!cal.token || !target) && <p>Connect to create or open your work-order calendar and schedule agreed visits there.</p>}
     {embed && <iframe key={cal.revision} src={embed} title="Google Calendar month view" referrerPolicy="no-referrer" />}
   </section>;
 }
