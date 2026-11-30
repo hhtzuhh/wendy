@@ -5,7 +5,8 @@ import {ToolFrame} from './ToolFrame.jsx';
 import {caseWidgetContext} from './case-widget.mjs';
 import {TemplateEditor} from './TemplateEditor.jsx';
 import {useWorkspaceCalendar} from './WorkspaceCalendar.jsx';
-import {VisitActions} from './VisitActions.jsx';
+import {ConstructionTracking} from './PhoneSurvey.jsx';
+import {VisitDetails} from './VisitActions.jsx';
 import {TechnicianCallback} from './TechnicianCallback.jsx';
 import { AIIntake } from './AIIntake.jsx';
 import { paths, caption } from './call-samples.mjs';
@@ -51,7 +52,7 @@ function CaseSection({title, children}) {
 const pricingFields = new Set(['material', 'priceUnit', 'unitPrice']);
 const showInWorkOrderDetails = ([id]) => !pricingFields.has(id);
 
-function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, template, widgets }) {
+function CaseFolder({ workspaceKey, folder, inbox, working, save, onDelete, onDeleteResult, template, widgets }) {
   const visibleCalls = folder.calls.filter(call => !call.hiddenFromHistory);
   const [editing, setEditing] = useState(null);
   const [value, setValue] = useState('');
@@ -159,10 +160,10 @@ function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, te
         )}
       </CaseSection>
       <CaseSection title="Site visit and map">
-        <VisitActions key={facts.visit || ''} folder={folder}/>
+        <VisitDetails folder={folder}/>
       </CaseSection>
       <CaseSection title="Construction tracking">
-        <p>No construction updates yet.</p>
+        <ConstructionTracking folder={folder} workspaceKey={workspaceKey}/>
       </CaseSection>
       <h3>Call history</h3>
       <ul className="history">
@@ -688,7 +689,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, section, active, setActi
       )}
       {error && <p role="alert" className="alert">{error}</p>}
       {currentFolder ? (
-        <CaseFolder
+        <CaseFolder workspaceKey={workspaceKey}
           key={currentFolder.id}
           folder={currentFolder}
           template={template}

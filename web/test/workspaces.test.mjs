@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import {hoursExample, caseWidgetContext} from '../assistant/case-widget.mjs';
+import {resolveWorkspaceId} from '../device-link.mjs';
 import { workspaceRequest } from '../workspaces.mjs';
 
 test('two clients see the same published tool and selection, with independent workspaces and concurrent notes', async (t) => {
@@ -147,6 +148,22 @@ test('installed widgets share code and keep independent, revision-checked case r
   assert.equal(afterLegacyDeletion.caseWidgets.find(item => item.id === widget.id).code,undefined);
   const afterLastResult = await (await request({...remove,revision:3})).json();
   assert.deepEqual(afterLastResult.caseWidgets.map(item => item.id),[otherWidget.id]);
+  const survey = {mode:'surface',unit:'m',photos:'paired',keepSpace:true,allowancePercent:10,instructions:'Tap all four corners.'};
+  const surveyWidget = {title:'Countertop survey', id:randomUUID(), survey, code:'not the compiled survey'};
+  const installSurvey = {type:'install-case-widget',widget:surveyWidget};
+  const installed = await (await request(installSurvey)).json();
+  const savedSurvey = installed.caseWidgets.find(item=>item.id === surveyWidget.id);
+  assert.deepEqual(savedSurvey.survey,{...survey,surfaceOrientation:'any'});
+  assert.notEqual(savedSurvey.code,surveyWidget.code);
+  assert.equal((await request(installSurvey)).status,200);
+  // A retry after upgrading the survey renderer also matches an older saved recipe.
+  const {writeFile} = await import('node:fs/promises');
+  delete savedSurvey.survey.surfaceOrientation;
+  savedSurvey.code = 'function render() { return {state:{}, html:"Old survey preview"}; }';
+  await writeFile(join(dir,await resolveWorkspaceId(dir,token)+'.json'),JSON.stringify(installed));
+  assert.equal((await request(installSurvey)).status,200);
+  assert.equal((await request({...installSurvey,widget:{...surveyWidget,survey:{...survey,unit:'ft'}}})).status,400);
+  assert.equal((await request({...installSurvey,widget:{...surveyWidget,id:randomUUID(),survey:{...survey,allowancePercent:-1}}})).status,400);
 });
 
 test('caller identity survives filing and legacy reads without exposing the original number', async t => {

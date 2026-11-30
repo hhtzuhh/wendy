@@ -1,7 +1,8 @@
+import {newUUID} from './uuid.mjs';
 import {sampleWorkspaceTitle} from './analytics-data.mjs';
 
 const retiredTitle = 'Kitchen faucet replacement';
-export const newKey = () => crypto.randomUUID().replaceAll('-', '');
+export const newKey = () => newUUID().replaceAll('-', '');
 export async function request(key, op) {
   const result = await fetch('/api/workspace', {
     method: op ? 'POST' : 'GET',

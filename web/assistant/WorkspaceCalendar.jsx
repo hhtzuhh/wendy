@@ -106,14 +106,6 @@ export function CalendarProvider({workspaceKey, children}) {
     queue.current = result.catch(() => {});
     return result;
   }
-  async function saveManual(folder, start) {
-    jobs.current.delete(folder.id);
-    const {access,calendar} = await destination();
-    const url = await enqueue(() => write(folder, start, access, calendar));
-    showSaved(start);
-    setStatus('Verified in '+calendar.name+' · '+calendar.owner+'.');
-    return url;
-  }
   function scheduleFiledCall(folder, callId) {
     const visit = filedVisit(folder, callId);
     if (!visit || jobs.current.get(folder.id) === callId) return;
@@ -132,9 +124,9 @@ export function CalendarProvider({workspaceKey, children}) {
       const start = resolveVisitStart(visit.quote, visit.reference);
       if (!current()) return;
       if (!start) {
-        throw Error('Visit time needs confirmation. Choose the date and time under Site visit and map in the case.');
+        throw Error('Visit time needs confirmation. Confirm a date and time with the customer.');
       }
-      if (new Date(start).getTime() <= Date.now()) throw Error('This visit time has passed. Confirm a new date and time in the case.');
+      if (new Date(start).getTime() <= Date.now()) throw Error('This visit time has passed. Confirm a new date and time with the customer.');
       if (!currentCalendarToken(clientId, calendarId)) throw Error('Reconnect Calendar to schedule the filed visit.');
       const url = await write(folder,start,access,calendar);
       if (current()) {
@@ -146,7 +138,7 @@ export function CalendarProvider({workspaceKey, children}) {
       .finally(() => {if (current()) jobs.current.delete(folder.id);});
   }
   return <Calendar.Provider value={{account,changeAccount,calendarId,valid,config,ready,setupError,
-    token,target,connect,checkVisit,clearVisitStatus,connecting,saveManual,scheduleFiledCall,day,revision,status,savedEvent}}>
+    token,target,connect,checkVisit,clearVisitStatus,connecting,scheduleFiledCall,day,revision,status,savedEvent}}>
     {children}
   </Calendar.Provider>;
 }

@@ -1,3 +1,4 @@
+import {newUUID} from './uuid.mjs';
 import React, { useEffect, useRef, useState } from 'react';
 import {WidgetChart} from './WidgetChart.jsx';
 import {chartData} from './chart-data.mjs';
@@ -187,7 +188,7 @@ function runFrame(validateChart) {
 }
 
 function documentForTool() {
-  const nonce = crypto.randomUUID().replaceAll('-', '');
+  const nonce = newUUID().replaceAll('-', '');
   const policy =
     "default-src 'none'; script-src 'nonce-" +
     nonce +

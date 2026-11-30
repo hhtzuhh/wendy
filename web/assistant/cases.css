@@ -182,8 +182,6 @@
 }
 .case-visit {margin:18px 0; padding:14px 0; border-block:1px solid var(--line);}
 .visit-map iframe {display:block; width:100%; height:clamp(240px, 38vh, 400px); margin:8px 0; border:0; border-radius:8px;}
-.case-visit input {display:block; margin-block:4px 10px;}
-.case-visit p:empty {display:none;}
 .calendar-agenda {margin-top:20px; padding:16px; border:1px solid var(--line); border-radius:8px; background:var(--panel);}
 .calendar-agenda iframe {display:block; width:100%; height:clamp(500px, 68vh, 780px); border:0; margin-top:12px; background:var(--panel);}
 .case-widget {padding:14px; border:1px solid var(--line); border-radius:8px; margin-top:10px;}
@@ -213,3 +211,15 @@
 .callback-map h3 {margin:0;}
 .callback-visit-tools .calendar-agenda iframe {height:360px;}
 @media(max-width:800px){.callback-visit-tools {grid-template-columns:1fr;}}
+
+.phone-handoff {display:grid;justify-items:start;gap:8px;}
+.workspace-pair {margin-bottom:14px;}
+.workspace-pair .phone-handoff {margin-top:10px;}
+html[data-wendy-arkit] .workspace-pair {display:none;}
+.phone-handoff img {max-width:100%;height:auto;border-radius:6px;}
+.survey-photos {display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:10px 0;}
+.survey-photos figure {margin:0;}
+.survey-photos img {display:block;width:100%;height:auto;border-radius:7px;}
+.survey-photos figcaption, .tracking-entry small {color:var(--muted);font-size:0.85rem;}
+.tracking-entry + .tracking-entry {border-top:1px solid var(--line);}
+.tracking-entry li {margin-block:4px;}

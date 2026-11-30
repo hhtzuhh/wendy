@@ -1,4 +1,5 @@
 import {caseWidgetInstructions} from './case-widget.mjs';
+import {compileSurveyTool, surveyInstructions, surveyToolSchema} from './field-survey.mjs';
 import { contextOf } from './sample.mjs';
 
 const sdkRoot = 'https://www.gstatic.com/firebasejs/13.4.0/';
@@ -7,34 +8,59 @@ const textOptions = {
   expectedOutputs: [{ type: 'text', languages: ['en'] }],
 };
 let connection;
+export function appCheckProvider(cfg, browser = globalThis) {
+  const phoneAppId = browser.WENDY_DEBUG_FIREBASE_APP_ID;
+  if (phoneAppId !== undefined) {
+    const handler = browser.webkit?.messageHandlers?.wendyAppCheck;
+    if (phoneAppId !== cfg.app.appId || typeof handler?.postMessage !== 'function')
+      throw Error('Wendy Measure is not configured for this Firebase workspace.');
+    return (check) => new check.CustomProvider({
+      async getToken() {
+        const result = await handler.postMessage({appId: phoneAppId});
+        if (typeof result?.token !== 'string' || !result.token.trim() ||
+            !Number.isFinite(result.expireTimeMillis) || result.expireTimeMillis <= Date.now())
+          throw Error('Wendy Measure did not receive a valid Firebase App Check token.');
+        return {token: result.token, expireTimeMillis: result.expireTimeMillis};
+      },
+    });
+  }
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(browser.location.hostname);
+  if (loopback && !cfg.siteKey) {
+    const key = 'firebase-intent.local-debug-token';
+    const token = browser.localStorage.getItem(key) || browser.crypto.randomUUID();
+    browser.FIREBASE_APPCHECK_DEBUG_TOKEN = token;
+    browser.localStorage.setItem(key, token);
+  } else if (!cfg.siteKey) {
+    throw Error('Open this workspace in a configured Wendy Measure app, or configure a Firebase App Check site key for this browser origin.');
+  }
+  return (check) => new check.ReCaptchaV3Provider(cfg.siteKey || 'localhost-debug');
+}
+
 async function connect() {
   const cfg = await (await fetch('/api/workspace/config')).json();
   if (!cfg.app?.appId)
     throw new Error(
       'Set FIREBASE_WEB_CONFIG_FILE on the server to enable Gemini.',
     );
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
-  if (local && !cfg.siteKey) {
-    const key = 'firebase-intent.local-debug-token';
-    self.FIREBASE_APPCHECK_DEBUG_TOKEN =
-      localStorage.getItem(key) || crypto.randomUUID();
-    localStorage.setItem(key, self.FIREBASE_APPCHECK_DEBUG_TOKEN);
-  } else if (!cfg.siteKey)
-    throw new Error('Configure a Firebase App Check site key for this origin.');
+  const provider = appCheckProvider(cfg);
   const [appSdk, check, sdk] = await Promise.all(
     ['firebase-app.js', 'firebase-app-check.js', 'firebase-ai.js'].map(
       (name) => import(sdkRoot + name),
     ),
   );
   const app = appSdk.initializeApp(cfg.app, 'folio');
-  check.initializeAppCheck(app, {
-    provider: new check.ReCaptchaV3Provider(cfg.siteKey || 'localhost-debug'),
-    isTokenAutoRefreshEnabled: true,
+  const phone = globalThis.WENDY_DEBUG_FIREBASE_APP_ID !== undefined;
+  const appCheck = check.initializeAppCheck(app, {
+    provider: provider(check),
+    // The debug phone requests a current token when the owner runs a cloud action.
+    isTokenAutoRefreshEnabled: !phone,
   });
   return {
     sdk,
     ai: sdk.getAI(app, { backend: new sdk.GoogleAIBackend() }),
     cloud: cfg.model,
+    // The public API surfaces a native exchange failure before the AI client sends a dummy token.
+    getPhoneToken: phone ? () => check.getToken(appCheck) : undefined,
   };
 }
 async function client() {
@@ -85,7 +111,8 @@ const toolSchema = {
   required: ['title', 'code'],
 };
 async function cloudJson(schema, prompt) {
-  const { sdk, ai, cloud } = await client();
+  const { sdk, ai, cloud, getPhoneToken } = await client();
+  await getPhoneToken?.();
   const model = sdk.getGenerativeModel(ai, {
     mode: sdk.InferenceMode.ONLY_IN_CLOUD,
     inCloudParams: {
@@ -96,7 +123,17 @@ async function cloudJson(schema, prompt) {
       },
     },
   });
-  const {response} = await model.generateContent(prompt);
+  let response;
+  try {
+    ({response} = await model.generateContent(prompt));
+  } catch (error) {
+    if (/app check token is invalid/i.test(error?.message || '')) {
+      if (getPhoneToken)
+        throw Error('Firebase App Check rejected this iPhone. Check the Wendy Measure debug configuration for this workspace.');
+      throw Error('Firebase App Check rejected this browser. Open the desktop workspace in its registered browser profile and origin, or register this profile’s debug token in Firebase.');
+    }
+    throw error;
+  }
   if (response.inferenceSource !== 'in_cloud') throw Error('Could not verify cloud inference.');
   return JSON.parse(response.text());
 }
@@ -112,6 +149,10 @@ export function suggestTemplateField(instruction, template) {
 }
 
 export async function buildTool(request, placement = 'workspace', template, repair) {
+  if (placement === 'iphone') {
+    const spec = await cloudJson(surveyToolSchema,surveyInstructions+'\nOwner request:\n'+request);
+    return compileSurveyTool(spec);
+  }
   const tool = await cloudJson(toolSchema,
     [
       'Write a new interactive administrative tool as executable JavaScript. Return an English title under 80 characters and code defining a synchronous function render(context, state, action, fields). No markdown fences, imports, DOM or network. The function returns {html: string, state: object}. Build actual behavior requested by the user. Use English UI.',

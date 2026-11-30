@@ -1,0 +1,2 @@
+// Local developer signing settings for physical device builds.
+#include? "../../.local/FolioMeasureSigning.xcconfig"

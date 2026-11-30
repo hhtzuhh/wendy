@@ -1,10 +1,13 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import {prepareSurvey,surveyMediaDirectory} from './survey-records.mjs';
+import { randomUUID } from 'node:crypto';
+import {resolveWorkspaceId} from './device-link.mjs';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { recordCall, confirmCaseItem } from './case-records.mjs';
 import {defaultTemplate} from './assistant/case-fields.mjs';
 import {analyticsExample} from './assistant/analytics-data.mjs';
+import {compileSurveyTool} from './assistant/field-survey.mjs';
 import { example } from './assistant/sample.mjs';
 
 import {callerKey, protectCallRecords} from './caller-privacy.mjs';
@@ -73,7 +76,8 @@ function update(current, op) {
       });
       break;
     case 'install-case-widget': {
-      const widget = op.widget;
+      const proposed = op.widget;
+      const widget = proposed?.survey === undefined ? proposed : {...compileSurveyTool(proposed),id:proposed.id};
       if (!valid(widget?.title, 80) || !valid(widget.code, 32000) ||
           !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(widget.id))
         throw Error('Invalid case widget.');
@@ -81,11 +85,13 @@ function update(current, op) {
       const existing = widgets.find(item => item.id === widget.id);
       if (existing) {
         if (existing.removed) throw Error('This widget has been removed.');
-        if (existing.code !== widget.code || existing.title !== widget.title) throw Error('Widget ID already in use.');
+        const existingCode = existing.survey ? compileSurveyTool(existing).code : existing.code;
+        if (existingCode !== widget.code || existing.title !== widget.title || Boolean(existing.survey) !== Boolean(widget.survey)) throw Error('Widget ID already in use.');
         break;
       }
       if (widgets.filter(item => !item.removed).length >= 30) throw Error('This workspace has reached its widget limit.');
-      widgets.push({id: widget.id, title: widget.title, code: widget.code, placement: 'case'});
+      widgets.push({id: widget.id, title: widget.title, code: widget.code, placement: 'case',
+        ...(widget.survey && {survey:widget.survey})});
       break;
     }
     case 'remove-tool': {
@@ -174,17 +180,17 @@ export async function workspaceRequest(req, res) {
   const dir =
     process.env.WORKSPACE_DATA_DIR ||
     join(homedir(), '.local', 'share', 'folio-assistant');
-  const workspaceId = createHash('sha256').update(token).digest('hex');
-  const file = join(dir, workspaceId + '.json');
-  const load = async () => {
-    try {
-      return JSON.parse(await readFile(file, 'utf8'));
-    } catch (err) {
-      if (err.code === 'ENOENT') return null;
-      throw err;
-    }
-  };
   try {
+    const workspaceId = await resolveWorkspaceId(dir,token);
+    const file = join(dir, workspaceId + '.json');
+    const load = async () => {
+      try {
+        return JSON.parse(await readFile(file, 'utf8'));
+      } catch (err) {
+        if (err.code === 'ENOENT') return null;
+        throw err;
+      }
+    };
     const reading = req.method === 'GET';
     if (!reading && req.method !== 'POST')
       return send(405, { error: 'Unsupported method.' });
@@ -206,9 +212,26 @@ export async function workspaceRequest(req, res) {
       .then(async () => {
         const current = await load();
         if (reading && !current) return send(404, { error: 'Workspace not found.' });
+        const photoRequest = new URL(req.url,'http://localhost');
+        if (photoRequest.pathname === '/api/workspace/survey-photo') {
+          if (!reading) return send(405,{error:'Use GET for survey photos.'});
+          const query = photoRequest.searchParams;
+          const folder = current.cases?.find(c => c.id === query.get('case'));
+          const record = folder?.surveys?.find(c => c.id === query.get('capture'));
+          const kind = query.get('kind');
+          if (!record?.photos.includes(kind)) return send(404,{error:'Survey photo not found.'});
+          const media = await readFile(join(surveyMediaDirectory(dir,workspaceId,folder.id),record.id+'.json'),'utf8');
+          const bytes = Buffer.from(JSON.parse(media)[kind],'base64');
+          res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
+          return res.end(bytes);
+        }
+        let survey;
         let data;
         try {
-          data = reading ? current : update(current, op);
+          if (op?.type === 'file-survey') {
+            survey = prepareSurvey(current,op);
+            data = current;
+          } else data = reading ? current : update(current, op);
         } catch (err) {
           return send(400, { error: err.message });
         }
@@ -217,9 +240,15 @@ export async function workspaceRequest(req, res) {
           protectCallRecords(data, await callerKey(dir), workspaceId);
         if (reading && !changed) return send(200, data);
         await mkdir(dir, { recursive: true, mode: 0o700 });
+        if (survey && !survey.previous && Object.keys(survey.photos).length) {
+          const mediaDir = surveyMediaDirectory(dir,workspaceId,op.caseId);
+          await mkdir(mediaDir,{recursive:true,mode:0o700});
+          await writeFile(join(mediaDir,op.captureId+'.json'),JSON.stringify(survey.photos),{mode:0o600});
+        }
         const temp = file + '.' + randomUUID();
         await writeFile(temp, JSON.stringify(data), { mode: 0o600 });
         await rename(temp, file);
+        if (op?.type === 'delete-case') await rm(surveyMediaDirectory(dir,workspaceId,op.id),{recursive:true,force:true});
         send(200, data);
       });
     queues.set(file, task);

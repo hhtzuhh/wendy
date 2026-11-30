@@ -16,6 +16,7 @@
     "@twilio/voice-sdk": "2.19.0",
     "chrono-node": "^2.10.3",
     "lucide-react": "^1.82.0",
+    "qrcode": "1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "twilio": "6.3.1"

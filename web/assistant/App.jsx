@@ -33,7 +33,7 @@ import { ask } from './ai.mjs';
 import {PhoneIntake} from './PhoneIntake.jsx';
 import { CalendarProvider } from './WorkspaceCalendar.jsx';
 import { CaseDesk } from './CaseDesk.jsx';
-import {ToolDock, ToolLibrary} from './Tools.jsx';
+import {RemoveToolDialog, ToolDock, ToolLibrary} from './Tools.jsx';
 import {
   openWorkspace,
   newKey,
@@ -82,8 +82,9 @@ function App() {
   const [callMode, setCallMode] = useState(initialRoute === 'intake' ? 'intake' : 'phone');
   const [phoneOpened, setPhoneOpened] = useState(initialRoute === 'phone');
   const [simulationOpened, setSimulationOpened] = useState(initialRoute === 'intake');
-  const [activeCase,setActiveCase] = useState('');
-  const [openTool,setOpenTool] = useState('');
+  const [activeCase,setActiveCase] = useState(() => new URLSearchParams(location.hash.slice(1)).get('case') || '');
+  const [openTool,setOpenTool] = useState(() => new URLSearchParams(location.hash.slice(1)).get('tool') || '');
+  const [removal,setRemoval] = useState(null);
   const [builder,setBuilder] = useState({seed:'',serial:0});
   const [mode, setMode] = useState('ask'), [text, setText] = useState('');
   const [messages, setMessages] = useState([]), [busy, setBusy] = useState('');
@@ -95,11 +96,25 @@ function App() {
     version = useRef(0);
   const data = session?.data,
     key = session?.key;
+  const needsPhonePairing = !key && navigator.userAgent.includes('WendyMeasure/1') &&
+    !new URLSearchParams(location.hash.slice(1)).get('w') && !localStorage.getItem('folio.workspace');
   const tools = useMemo(() => [...(data?.tools || []), ...(data?.caseWidgets || []).filter(widget => !widget.removed)], [data]);
-  const folder = data?.cases?.find(c => c.id === activeCase) || data?.cases?.at(-1);
+  const folder = data?.cases?.find(c => c.id === activeCase) || data?.cases?.filter(c => !c.hiddenFromCaseList).at(-1);
   function saved(updated) {
     version.current++;
     setSession(prev => prev?.key === key ? {key,data:updated} : prev);
+  }
+  function confirmRemoval(tool) {
+    setRemoval({workspaceKey:key, tool});
+  }
+  function removed(updated) {
+    saved(updated);
+    if (openTool === removal.tool.id) setOpenTool('');
+    setRemoval(null);
+    requestAnimationFrame(() => {
+      const next = view === 'tools' ? document.getElementById('installed-tools-heading') : document.querySelector('.dock-add');
+      next?.focus({preventScroll:true});
+    });
   }
   function openLibrary(seed) {
     if (seed) setBuilder(prev => ({seed,serial:prev.serial+1}));
@@ -118,6 +133,7 @@ function App() {
     history.replaceState(null,'','#'+hash);
   }
   useEffect(() => {
+    if (needsPhonePairing) return;
     openWorkspace()
       .then(setSession)
       .catch((e) => setError(e.message));
@@ -318,7 +334,7 @@ function App() {
           <span className="breadcrumb-label">Workspace</span>
           <b className="mobile-brand">Wendy</b>
           <ChevronRight size={13} />
-          <b>{data?.title || 'Loading'}</b>
+          <b>{data?.title || (needsPhonePairing ? 'Choose a workspace' : 'Loading')}</b>
         </header>
         <div className="content">
           {error && (
@@ -332,7 +348,14 @@ function App() {
               {notice}
             </div>
           )}
-          {!data && (
+          {needsPhonePairing && (
+            <>
+              <h1>Open your workspace.</h1>
+              <p className="intro">On your Mac, go to <strong>My tools → Connect iPhone</strong>.
+                Scan the QR code with iPhone Camera to open your cases and tools here.</p>
+            </>
+          )}
+          {!data && !needsPhonePairing && (
             <p>
               {error
                 ? 'Open an existing workspace link or create a workspace.'
@@ -546,15 +569,17 @@ function App() {
               )}
               <div hidden={view !== 'tools'}>
                 <ToolLibrary key={key + ':' + builder.serial} tools={tools} workspaceKey={key}
-                  template={data.workOrderTemplate} seed={builder.seed} onSaved={saved} onLaunch={setOpenTool}/>
+                  template={data.workOrderTemplate} seed={builder.seed} onSaved={saved} onLaunch={setOpenTool} onRemove={confirmRemoval}/>
               </div>
             </>
           )}
         </div>
       </main>
       {data && <ToolDock tools={tools} activeId={openTool} onLaunch={setOpenTool}
-        onLibrary={() => openLibrary()} workspace={data} workspaceKey={key} folder={folder}
+        onLibrary={() => openLibrary()} libraryVisible={view === 'tools'} onRemove={confirmRemoval} workspace={data} workspaceKey={key} folder={folder}
         onCase={setActiveCase} onSaved={saved} onSelect={select}/>}
+      {removal && removal.workspaceKey === key && <RemoveToolDialog tool={removal.tool} workspaceKey={key}
+        onSaved={removed} onClose={() => setRemoval(null)}/>}
       {creating && (
         <div className="overlay">
           <form className="dialog" onSubmit={create}>

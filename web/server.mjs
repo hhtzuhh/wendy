@@ -134,16 +134,17 @@ export function desk(cfg) {
         return reply(res, err instanceof RangeError ? 413 : 503, JSON.stringify({error:'Speech synthesis is unavailable.'}), 'application/json');
       }
     }
-    if (req.url === '/api/workspace') return workspaceRequest(req, res);
+    if (req.url === '/api/workspace' || req.url?.startsWith('/api/workspace/survey-photo?')) return workspaceRequest(req, res);
     if (req.method === 'GET' && req.url === '/api/workspace/config') {
       try {
         const raw = process.env.FIREBASE_WEB_CONFIG_FILE
           ? JSON.parse(await readFile(process.env.FIREBASE_WEB_CONFIG_FILE, 'utf8')) : {};
         const app = Object.fromEntries(['apiKey','appId','projectId','authDomain','messagingSenderId'].map(key => [key,raw[key]]));
         return reply(res,200,JSON.stringify({app,
+          mobileOrigin:process.env.WENDY_MOBILE_ORIGIN || '',
           calendarClientId:process.env.GOOGLE_CALENDAR_CLIENT_ID || '', mapsEmbedKey:process.env.GOOGLE_MAPS_EMBED_KEY || '',
           siteKey:process.env.FIREBASE_RECAPTCHA_SITE_KEY || '',
-          model:process.env.FIREBASE_CLOUD_MODEL || 'gemini-3.5-flash-lite'}),'application/json');
+          model:process.env.FIREBASE_CLOUD_MODEL || 'gemini-4-hydrogen'}),'application/json');
       } catch { return reply(res,503,JSON.stringify({error:'Check the Firebase web configuration file.'}),'application/json'); }
     }
     if (req.url === '/api/voice/token') {
@@ -184,6 +185,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     [Number(process.env.WEBHOOK_PORT || 8789), webhook(cfg), 'Webhook listener']
   ]) {
     http.createServer(handler).listen(port, '127.0.0.1', () => console.log(name + ' at http://127.0.0.1:' + port));
+  }
+  if (process.env.WENDY_MOBILE_HOST) {
+    const port = Number(process.env.WENDY_MOBILE_PORT || 8790);
+    const handler = desk(settings({}));
+    http.createServer((req,res) => {
+      if (!['/workspace/','/workspace/app.js','/workspace/app.css','/api/workspace','/api/workspace/config'].includes(req.url) &&
+          !req.url?.startsWith('/api/workspace/survey-photo?')) return reply(res,404);
+      return handler(req,res);
+    }).listen(port,process.env.WENDY_MOBILE_HOST,() => console.log('iPhone workspace listener ready on port '+port));
   }
   if (cfg.origin) console.log('Number webhook (POST): ' + cfg.origin + incomingPath);
 }
