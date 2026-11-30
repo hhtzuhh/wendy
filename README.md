@@ -47,6 +47,8 @@ The simulation uses bundled audio and an audio-capable Gemini Nano in Chrome. It
 
 ### 3. Generate a tool on the job
 
+<a href="https://ai.google.dev/gemini-api/docs"><img src="docs/images/gemini-mark.png" width="30" height="30" align="absmiddle" alt="Gemini"></a> **Gemini 4 Hydrogen** generates the survey plan from the technician’s instructions.
+
 Pair **Wendy Measure** using **My tools → Connect iPhone** on the Mac. On the phone, choose **My tools → iPhone tool** and enter a field request:
 
 > Measure a sink by marking its four corners. Calculate the surface area and perimeter, add 10% spare to the perimeter, and save both the original photo and a copy with the corners marked.
@@ -54,6 +56,8 @@ Pair **Wendy Measure** using **My tools → Connect iPhone** on the Mac. On the 
 Tap **Generate with Gemini**, review the tool, and choose **Add to Dock**. Select the case, start the AR measurement, mark the four corners, and take the photo. Tap **Save to Construction tracking**. Reopen **Cases → Construction tracking** to see the dimensions and both photos. This path requires Firebase AI Logic, App Check, and an ARKit-capable iPhone running iOS 17 or later. [iPhone pairing, signing, and camera setup](ios/README.md)
 
 ## Where inference runs
+
+<a href="https://firebase.google.com/docs/ai-logic"><img src="docs/images/firebase-mark.svg" height="32" align="absmiddle" alt="Firebase"></a> **Firebase AI Logic SDK** runs case-field extraction on device and tool generation in the cloud.
 
 ![Firebase AI Logic routes customer-data extraction to Gemini Nano on device. The technician’s tool request goes to Gemini in the cloud, the generated tool runs on iPhone with ARKit, and both workflows write to Eric’s case.](docs/images/model-routing.png)
 
