@@ -12,6 +12,15 @@ const sample = () => ({
   phone: '+12125550142',
 });
 const identity = { name: 'Ben Chen', area: 'Upper West Side, Manhattan' };
+test('a callback files the complete access instruction and excludes unrelated work from the visit note', () => {
+  const transcript = 'Customer: Add lights under the cabinets.\nCustomer: Please use the side entrance and ring the bell.';
+  const note = value => supportedFacts(transcript,[{field:'visitNote',value}]);
+  assert.deepEqual(note('lights under the cabinets'),{});
+  const workspace = {cases:[],inbox:[]};
+  recordCall(workspace,{type:'file-call',call:sample(),facts:note('side entrance'),transcript});
+  assert.equal(workspace.cases[0].facts.visitNote,'Please use the side entrance and ring the bell.');
+});
+
 test('both scripts retain missing information and require grounded fields', () => {
   const busy = caption(paths.busy);
   const claims = [

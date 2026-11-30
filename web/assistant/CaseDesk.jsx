@@ -4,8 +4,9 @@ import { defaultTemplate, recordRows, templateRows } from './case-fields.mjs';
 import {ToolFrame} from './ToolFrame.jsx';
 import {caseWidgetContext} from './case-widget.mjs';
 import {TemplateEditor} from './TemplateEditor.jsx';
-import {CalendarOverview, useWorkspaceCalendar} from './WorkspaceCalendar.jsx';
+import {useWorkspaceCalendar} from './WorkspaceCalendar.jsx';
 import {VisitActions} from './VisitActions.jsx';
+import {TechnicianCallback} from './TechnicianCallback.jsx';
 import { AIIntake } from './AIIntake.jsx';
 import { paths, caption } from './call-samples.mjs';
 import { liveIntake } from './live-intake.mjs';
@@ -47,17 +48,22 @@ function CaseSection({title, children}) {
   </>;
 }
 
+const pricingFields = new Set(['material', 'priceUnit', 'unitPrice']);
+const showInWorkOrderDetails = ([id]) => !pricingFields.has(id);
+
 function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, template, widgets }) {
   const visibleCalls = folder.calls.filter(call => !call.hiddenFromHistory);
   const [editing, setEditing] = useState(null);
   const [value, setValue] = useState('');
   const lastCallerId = folder.calls.filter(call => call.source === 'twilio' && call.phone).at(-1)?.phone;
   const facts = {callbackNumber:lastCallerId, ...folder.facts};
-  const rows = templateRows(template);
+  const rows = templateRows(template).filter(showInWorkOrderDetails);
   const fields = recordRows(template);
+  const detailFields = fields.filter(showInWorkOrderDetails);
   const savedWidgets = widgets.filter(widget => folder.widgetResults?.[widget.id]?.state);
   const visible = new Set(rows.map(([id]) => id));
-  const previous = fields.filter(([id]) => !visible.has(id) && facts[id]);
+  const previous = detailFields.filter(([id]) => !visible.has(id) && facts[id]);
+  const followUp = detailFields.filter(([id]) => !facts[id] && folder.calls.some(c => c.followUp?.includes(id)));
   function renderField([key, label]) {
     return (
       <div key={key}>
@@ -148,9 +154,8 @@ function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, te
         {!!previous.length && <details><summary>Additional recorded details ({previous.length})</summary>
           <dl className="work-order-fields">{previous.map(renderField)}</dl>
         </details>}
-        {fields.some(([id]) => !facts[id] && folder.calls.some(c => c.followUp?.includes(id))) && (
-          <div className="next-question"><b>Follow up</b>{fields.filter(([id]) =>
-            !facts[id] && folder.calls.some(c => c.followUp?.includes(id))).map(([, label]) => label).join(', ')}</div>
+        {!!followUp.length && (
+          <div className="next-question"><b>Follow up</b>{followUp.map(([, label]) => label).join(', ')}</div>
         )}
       </CaseSection>
       <CaseSection title="Site visit and map">
@@ -197,11 +202,11 @@ function CaseFolder({ folder, inbox, working, save, onDelete, onDeleteResult, te
   );
 }
 
-export function CaseDesk({ data, workspaceKey, onSaved, section, active, setActive, folders = data.cases || [] }) {
+export function CaseDesk({ data, workspaceKey, onSaved, section, active, setActive, openCase, folders = data.cases || [] }) {
   const {scheduleFiledCall} = useWorkspaceCalendar();
   const template = data.workOrderTemplate || defaultTemplate;
   const fields = templateRows(template);
-  const [mode, setMode] = useState('human');
+  const [mode, setMode] = useState(() => folders.some(f => !f.hiddenFromCaseList) ? 'callback' : 'human');
   const [scenario, setScenario] = useState('busy'),
     [source, setSource] = useState('audio');
   const [phone, setPhone] = useState(demoNumber),
@@ -417,9 +422,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, section, active, setActi
   return (
     <div className="case-desk">
       {section === 'simulation' ? <>
-      <p className="intro">
-        Turn a call into a job folder and a checklist for the next visit.
-      </p>
+
       {!!inbox.length && (
         <section className="intake-card">
           <h2>Received calls</h2>
@@ -445,11 +448,17 @@ export function CaseDesk({ data, workspaceKey, onSaved, section, active, setActi
       )}
       {!real && <label>Conversation
         <select value={mode} disabled={working || recording} onChange={e => { reset(); setMode(e.target.value); }}>
+          <option value="callback">Technician callback</option>
           <option value="human">Human answers</option>
           <option value="ai">AI answers</option>
         </select>
       </label>}
-      {mode === 'ai' && !real ? <>
+      {mode === 'callback' && !real ? <>
+        <TechnicianCallback folders={folders.filter(f => !f.hiddenFromCaseList)} active={active}
+          workspaceKey={workspaceKey} working={working} run={run} cancel={reset} openCase={openCase}
+          onFiled={(updated, folderId) => {onSaved(updated); setActive(folderId);}}/>
+        {error && <p role="alert" className="alert">{error}</p>}
+      </> : mode === 'ai' && !real ? <>
         <AIIntake folders={folders} workspaceKey={workspaceKey} phone={phone}
           newCall={newCall} working={working} run={run} cancel={reset}
           onFiled={(updated, id, callId) => {
@@ -695,7 +704,6 @@ export function CaseDesk({ data, workspaceKey, onSaved, section, active, setActi
           Filed calls appear here, grouped by customer and job location.
         </p>
       )}
-      <CalendarOverview/>
       </>}
     </div>
   );

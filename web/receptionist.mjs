@@ -155,6 +155,7 @@ const cues = {
   scope: /renovat|remodel|replac|repair|install|refit|rebuild|flicker|stopped working|power (?:is )?out|keeps tripping/i,
   address: /\b(?:address|apartment|street|avenue|road|lane)\b/i,
   visit: /visit|appointment|booked|agreed|scheduled/i,
+  visitNote: /\b(?:use (?:the |our )?.*entrance|ring (?:the |our )?(?:bell|buzzer)|check in (?:with|at))\b/i,
   start: /demolition|starts?|begins?/i, finish: /finish|complet|deadline/i,
   coordinator: /coordinat|contractor|project manager/i, budget: /budget|dollars|\$|spend/i,
   leak: /leak/i, pressure: /pressure/i, breaker: /breaker|trips?/i,

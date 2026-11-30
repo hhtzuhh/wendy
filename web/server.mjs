@@ -8,7 +8,7 @@ import {workspaceRequest} from './workspaces.mjs';
 export const incomingPath = '/twilio/voice/incoming';
 const outgoingPath = '/twilio/voice/outgoing';
 const assets = new Map([
-  ...['introduction','symptoms','detailed','contractor','schedule','address'].map(id => [
+  ...['introduction','symptoms','detailed','contractor','schedule','address','technician-callback'].map(id => [
     '/workspace/audio/' + id + '.mp3', ['assistant/audio/' + id + '.mp3', 'audio/mpeg']
   ]),
   ['/workspace/', ['assistant/index.html', 'text/html; charset=utf-8']],

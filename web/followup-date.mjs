@@ -8,6 +8,7 @@ const spokenDate = new Intl.DateTimeFormat('en-US', {
 });
 
 const hours = 'one two three four five six seven eight nine ten eleven twelve'.split(' ');
+const weekdays = 'sunday monday tuesday wednesday thursday friday saturday'.split(' ');
 const hour = '(?:1[0-2]|0?[1-9]|' + hours.join('|') + ')';
 const clock = new RegExp(String.raw`\b(?:(at|after|before|by|until|around|about)\s+)?(noon|midnight|${hour})(?::([0-5]\d)|\s+(thirty|fifteen|forty-five))?(?:\s*(a\.?m\.?|p\.?m\.?))?(?![\w:])`, 'gi');
 
@@ -24,6 +25,33 @@ function clockWindow(text) {
     return {match:match[0], label:(prefix?.toLowerCase() || 'at') + ' ' + time};
   }
   return null;
+}
+
+// Interpret "next Wednesday" as the first Wednesday strictly after the call's day.
+export function resolveVisitStart(quote, reference) {
+  const call = new Date(reference);
+  if (!reference || !Number.isFinite(call.getTime()) || !quote ||
+      /\?|\b(?:or|if|maybe|might|not|instead of|cancel\w*|can't|cannot|around|between|before|after)\b/i.test(quote)) return '';
+  let text = quote.replace(/\bnext (sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/gi,
+    (original, day) => weekdays[call.getDay()] === day.toLowerCase() ? original : day);
+  const time = clockWindow(text);
+  if (time && /\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(time.match)) {
+    text = text.replace(time.match,time.label);
+  }
+  text = text.replace(/\b(\d{1,2}(?::\d{2})?) in the (morning|afternoon|evening)\b/gi,
+    (_, hour, part) => hour+(part.toLowerCase() === 'morning' ? ' AM' : ' PM'));
+  const matches = parse(text, call, {forwardDate:true});
+  if (matches.length !== 1 || matches[0].end) return '';
+  const {start, text:matched} = matches[0];
+  if ((!start.isCertain('weekday') && !start.isCertain('day')) || !start.isCertain('hour') ||
+      /\b(?:next|this|last) (?:week|month|year)\b/i.test(matched)) return '';
+  const hour = start.get('hour');
+  if (!start.isCertain('meridiem') && hour > 0 && hour <= 12 && !/\b(?:noon|midnight)\b/i.test(matched) &&
+      !/T\d{2}:\d{2}/.test(matched)) return '';
+  const date = start.date();
+  if (date <= call || !Number.isFinite(date.getTime()) || date.getHours() !== hour) return '';
+  const pad = value => String(value).padStart(2,'0');
+  return date.getFullYear()+'-'+pad(date.getMonth()+1)+'-'+pad(date.getDate())+'T'+pad(hour)+':'+pad(date.getMinutes());
 }
 
 // Use the business's calendar day, even on a server in another time zone.

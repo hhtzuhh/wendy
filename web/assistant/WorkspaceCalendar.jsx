@@ -1,16 +1,11 @@
 import React, {createContext, useContext, useEffect, useRef, useState} from 'react';
-import {deviceModel} from './ai.mjs';
+import {resolveVisitStart} from '../followup-date.mjs';
 import {authorizeCalendar, currentCalendarToken, forgetCalendarToken, calendarEmbedUrl, filedVisit,
-  loadGoogleIdentity, localDay, mapLocation, proposeVisit, saveVisit, workOrderCalendar} from './visit-tools.mjs';
+  loadGoogleIdentity, localDay, mapLocation, readVisit, saveVisit, workOrderCalendar} from './visit-tools.mjs';
 
 const Calendar = createContext(null);
 export const useWorkspaceCalendar = () => useContext(Calendar);
 const preference = 'folio.calendarAccount';
-const timeSchema = {type:'object', properties:{start:{type:'string'}}, required:['start']};
-export async function readVisitTime(quote, reference) {
-  return proposeVisit(quote, reference, await deviceModel(timeSchema));
-}
-
 export function CalendarProvider({workspaceKey, children}) {
   const [config,setConfig] = useState(null);
   const [ready,setReady] = useState(false);
@@ -18,6 +13,7 @@ export function CalendarProvider({workspaceKey, children}) {
   const [day,setDay] = useState(() => localDay(new Date()));
   const [revision,refresh] = useState(0);
   const [status,setStatus] = useState('');
+  const [savedEvent,setSavedEvent] = useState(null);
   const [setupError,setSetupError] = useState('');
   const [connecting,setConnecting] = useState(false);
   const [target,setTarget] = useState(null);
@@ -35,9 +31,6 @@ export function CalendarProvider({workspaceKey, children}) {
       const settings = await response.json();
       if (!active) return;
       setConfig(settings);
-      const owner = localStorage.getItem(preference);
-      const cachedId = owner && localStorage.getItem('folio.workCalendar.'+settings.calendarClientId+'.'+owner);
-      if (cachedId) setTarget({id:cachedId,owner});
       if (!settings.calendarClientId) throw Error('Set GOOGLE_CALENDAR_CLIENT_ID to connect Calendar.');
       await loadGoogleIdentity();
       if (active) setReady(true);
@@ -48,15 +41,15 @@ export function CalendarProvider({workspaceKey, children}) {
   function changeAccount(value) {
     jobs.current.clear();
     setTarget(null);
+    setSavedEvent(null);
     setAccount(value);
     setStatus('');
   }
-  async function destination() {
+  async function destination(createIfMissing = true) {
     const access = await authorizeCalendar(clientId, calendarId);
     try {
-      const calendar = await workOrderCalendar(access,calendarId,clientId);
+      const calendar = await workOrderCalendar(access,calendarId,clientId,fetch,{createIfMissing});
       setTarget(calendar);
-      localStorage.setItem('folio.workCalendar.'+clientId+'.'+calendar.owner,calendar.id);
       localStorage.setItem(preference,calendar.owner);
       return {access,calendar};
     } catch (err) {
@@ -65,17 +58,45 @@ export function CalendarProvider({workspaceKey, children}) {
       throw err;
     }
   }
+  function clearVisitStatus() {
+    setSavedEvent(null);
+    setStatus('');
+  }
   async function connect() {
     setConnecting(true);
+    clearVisitStatus();
     try {
       await destination();
-      setStatus('Work-order calendar connected.');
       refresh(n => n+1);
     } catch (err) {setStatus(err.message);}
     finally {setConnecting(false);}
   }
-  function write(folder, start, access, destinationId) {
-    return saveVisit({id:folder.id, workspaceKey, start, address:mapLocation(folder.facts), customer:folder.facts.name, token:access, calendarId:destinationId});
+  async function checkVisit(folder, callId) {
+    setConnecting(true);
+    setSavedEvent(null);
+    setStatus('Checking Google Calendar…');
+    try {
+      const {access,calendar} = await destination(false);
+      const saved = await readVisit({id:folder.id,workspaceKey,calendarId:calendar.id,owner:calendar.owner,token:access});
+      const where = calendar.name+' · '+calendar.owner;
+      if (!saved) {
+        setStatus('No active event for this case in '+where+'.');
+        return;
+      }
+      const actual = new Date(saved.start.dateTime);
+      const visit = filedVisit(folder,callId);
+      const expected = visit && resolveVisitStart(visit.quote,visit.reference);
+      const matches = expected && new Date(expected).getTime() === actual.getTime();
+      showSaved(localDay(actual));
+      setSavedEvent({folderId:folder.id,callId,url:saved.htmlLink,needsUpdate:!matches});
+      setStatus('Found '+saved.summary+' in '+where+' · '+actual.toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'})+
+        (matches ? '.' : '. Save the agreed visit to update its time.'));
+    } catch (err) {setStatus(err.message);}
+    finally {setConnecting(false);}
+  }
+  function write(folder, start, access, calendar) {
+    return saveVisit({id:folder.id, workspaceKey, start, address:mapLocation(folder.facts), customer:folder.facts.name,
+      note:folder.facts.visitNote, token:access, calendarId:calendar.id, owner:calendar.owner});
   }
   function showSaved(start) {
     setDay(start.slice(0,10)); refresh(n => n+1);
@@ -88,47 +109,55 @@ export function CalendarProvider({workspaceKey, children}) {
   async function saveManual(folder, start) {
     jobs.current.delete(folder.id);
     const {access,calendar} = await destination();
-    const url = await enqueue(() => write(folder, start, access, calendar.id));
+    const url = await enqueue(() => write(folder, start, access, calendar));
     showSaved(start);
-    setStatus('Site visit saved.');
+    setStatus('Verified in '+calendar.name+' · '+calendar.owner+'.');
     return url;
   }
   function scheduleFiledCall(folder, callId) {
     const visit = filedVisit(folder, callId);
     if (!visit || jobs.current.get(folder.id) === callId) return;
-    jobs.current.set(folder.id,callId);
-    const current = () => jobs.current.get(folder.id) === callId;
     const access = currentCalendarToken(clientId, calendarId);
-    if (!access || !target) {
-      setStatus('Visit filed. Connect Calendar and save the visit from its case.');
+    const calendar = target;
+    setSavedEvent(null);
+    if (!access || !calendar) {
+      setStatus('Visit saved in Wendy. Connect Google Calendar to schedule it.');
       return;
     }
+    jobs.current.set(folder.id,callId);
+    const current = () => jobs.current.get(folder.id) === callId;
     setStatus('Reading the agreed visit time on this device…');
-    enqueue(async () => {
+    return enqueue(async () => {
       if (!current()) return;
-      const start = await readVisitTime(visit.quote, visit.reference);
+      const start = resolveVisitStart(visit.quote, visit.reference);
       if (!current()) return;
       if (!start) {
-        setStatus('Visit time needs confirmation. Choose a date and time in the case.');
-        return;
+        throw Error('Visit time needs confirmation. Choose the date and time under Site visit and map in the case.');
       }
+      if (new Date(start).getTime() <= Date.now()) throw Error('This visit time has passed. Confirm a new date and time in the case.');
       if (!currentCalendarToken(clientId, calendarId)) throw Error('Reconnect Calendar to schedule the filed visit.');
-      await write(folder,start,access,target.id);
+      const url = await write(folder,start,access,calendar);
       if (current()) {
         showSaved(start);
-        setStatus('Agreed site visit scheduled automatically.');
+        setSavedEvent({folderId:folder.id,callId,url});
+        setStatus('Verified in '+calendar.name+' · '+calendar.owner+' · '+new Date(start).toLocaleString('en-US',{dateStyle:'medium',timeStyle:'short'})+'.');
       }
-    }).catch(err => {if (current()) setStatus('Visit filed. '+err.message+' Open the case to save manually.');});
+    }).catch(err => {if (current()) setStatus(err.message);})
+      .finally(() => {if (current()) jobs.current.delete(folder.id);});
   }
   return <Calendar.Provider value={{account,changeAccount,calendarId,valid,config,ready,setupError,
-    token,target,connect,connecting,saveManual,scheduleFiledCall,day,revision,status}}>
+    token,target,connect,checkVisit,clearVisitStatus,connecting,saveManual,scheduleFiledCall,day,revision,status,savedEvent}}>
     {children}
   </Calendar.Provider>;
 }
 
-export function CalendarOverview() {
+export function CalendarOverview({folder, callId, currentCall}) {
   const cal = useWorkspaceCalendar();
   const target = cal.target;
+  const saved = cal.savedEvent?.folderId === folder?.id && cal.savedEvent?.callId === callId && cal.savedEvent;
+  const needsSave = callId && (!saved || saved.needsUpdate);
+  const visit = callId && filedVisit(folder,callId);
+  const resolved = visit && resolveVisitStart(visit.quote,visit.reference);
   const embed = target ? calendarEmbedUrl(target.id, cal.day, target.owner) : '';
   const open = new URL('https://calendar.google.com/calendar/');
   if (target) {
@@ -138,19 +167,34 @@ export function CalendarOverview() {
   function rememberAccount() {
     if (cal.valid) localStorage.setItem(preference,cal.calendarId);
   }
+  const connected = Boolean(cal.token && target);
+  const visitActions = <>
+    {needsSave && <p>Agreed visit · {resolved ? new Date(resolved).toLocaleString('en-US',{dateStyle:'full',timeStyle:'short'}) : folder.facts.visit}</p>}
+    <div className="case-actions">
+      {needsSave && <button className="share" disabled={!connected || cal.connecting}
+        onClick={() => cal.scheduleFiledCall(folder,callId)}>Save agreed visit to Calendar</button>}
+      <button className="text-btn" disabled={!cal.valid || !cal.ready || cal.connecting}
+        onClick={() => cal.checkVisit(folder,callId)}>Check existing event</button>
+      {saved?.url && <a href={saved.url} target="_blank" rel="noreferrer">View saved event</a>}
+    </div>
+  </>;
   return <section className="calendar-agenda" aria-label="Google Calendar">
     <header className="month-heading"><h2>Google Calendar</h2>
       <a href={open.href} target="_blank" rel="noreferrer">Open in Google Calendar</a>
     </header>
-    <label>Calendar account<input type="email" placeholder="Use signed-in Google account" value={cal.account}
+    <label>Calendar account<input type="email" placeholder="Enter an email or choose at sign-in" value={cal.account}
       disabled={cal.connecting} onChange={e => cal.changeAccount(e.target.value)} onBlur={rememberAccount}
       onKeyDown={e => {if (e.key === 'Enter') e.currentTarget.blur();}}/></label>
     {!cal.valid && <p>Enter a valid email address.</p>}
-    <button className="share" disabled={!cal.valid || !cal.ready || cal.connecting} onClick={cal.connect}>
-      {cal.token && target ? 'Refresh calendar' : 'Connect Google Calendar'}
-    </button>
+    {connected ? <p>Connected · {target.owner}</p> :
+      <button className="share" disabled={!cal.valid || !cal.ready || cal.connecting} onClick={cal.connect}>
+        {cal.connecting ? 'Connecting…' : 'Connect Google Calendar'}
+      </button>}
     <p role="status">{cal.status || cal.setupError}</p>
-    {(!cal.token || !target) && <p>Connect to create or open your work-order calendar and schedule agreed visits there.</p>}
+    {callId && (currentCall ? visitActions :
+      <details key={callId}><summary>Previous visit</summary>{visitActions}</details>)}
+    {target?.visible === false && <p>To see these visits in Google Calendar, turn on {target.name} under My calendars for {target.owner}.</p>}
+    {(!cal.token || !target) && <p>Sign in with the Google account where you want Wendy to schedule visits.</p>}
     {embed && <iframe key={cal.revision} src={embed} title="Google Calendar month view" referrerPolicy="no-referrer" />}
   </section>;
 }

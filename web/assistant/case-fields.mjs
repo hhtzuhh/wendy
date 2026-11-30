@@ -16,6 +16,7 @@ export const stages = [
       ['callbackNumber', 'Callback number', 'What number should the technician call?'],
       ['followupPreference', 'Follow-up preference', 'When would a callback or a site visit work for you?'],
       ['visit', 'Agreed site visit', 'What visit time works for both of us?'],
+      ['visitNote', 'Visit note', 'What specific building access or preparation instructions did the customer give the technician?'],
       [
         'address',
         'Full street address',
@@ -140,6 +141,15 @@ export function supportedFacts(transcript, items, allowed = fields) {
         /\b(?:near|corner of|intersection)\b/i.test(quote))
     )
       continue;
+    if (item.field === 'visitNote') {
+      const instruction = transcript.split(/(?<=[.!?])\s+|\n+/)
+        .map(line => line.replace(/^(?:Customer|Caller):\s*/i, '').trim())
+        .find(line => normalize(line).includes(normalize(quote)) &&
+          /\b(?:entrance|door|bell|buzzer|access|check in|security|front desk|concierge|park(?:ing)?|gate|elevator|stairs|downstairs|upstairs|bring|prepare|clear|pets?)\b/i.test(line) &&
+          !/\?|\b(?:maybe|might|not sure)\b/i.test(line) && line.length <= 450);
+      if (instruction) facts.visitNote = instruction;
+      continue;
+    }
     if (
       item.field === 'move' &&
       !/\b(?:met(?:er|re)s?|feet|foot|inches|cm|ft)\b/i.test(quote)

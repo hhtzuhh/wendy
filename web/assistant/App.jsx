@@ -521,7 +521,7 @@ function App() {
                       onOpenCase={setActiveCase} onFiled={(updated,id) => {saved(updated); setActiveCase(id);}}/>
                   </div>}
                   {simulationOpened && <div hidden={callMode !== 'intake'}>
-                    <CaseDesk data={data} workspaceKey={key} section="simulation"
+                    <CaseDesk data={data} workspaceKey={key} section="simulation" openCase={id => {setActiveCase(id); go('cases');}}
                       active={activeCase} setActive={setActiveCase} onSaved={saved}/>
                   </div>}
                 </section>

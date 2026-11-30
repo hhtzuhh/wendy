@@ -3,7 +3,7 @@ import processor from './speech-worklet.txt';
 import {wav} from './call-audio.mjs';
 
 // Files play as one continuous input. Only PCM samples reach the speech detector.
-export async function liveIntake(files, signal, { ready, transcribe, extract, heard, draft, progress, phone }) {
+export async function liveIntake(files, signal, { ready, transcribe, extract, heard, draft, progress, phone, stereoCall = false, speaking }) {
   const context = new AudioContext({sampleRate: 16000});
   const moduleUrl = URL.createObjectURL(new Blob([processor], {type: 'text/javascript'}));
   let capture, stream, detachPhone;
@@ -47,6 +47,8 @@ export async function liveIntake(files, signal, { ready, transcribe, extract, he
         recognition.then(() => extraction).then(resolve, reject);
         return;
       }
+      if (data.speaking) speaking?.(speaker);
+      if (!data.pcm?.length) return;
       received++;
       notify();
       recognition = recognition.then(async () => {
@@ -80,7 +82,7 @@ export async function liveIntake(files, signal, { ready, transcribe, extract, he
       });
       recognition.catch(reject);
     }
-    capture = createCapture(phone ? 'Technician' : null);
+    capture = createCapture(phone || stereoCall ? 'Technician' : null);
     if (phone) {
       const channels = {local:capture, remote:createCapture('Customer')};
       const sources = new Map();
@@ -129,8 +131,20 @@ export async function liveIntake(files, signal, { ready, transcribe, extract, he
       for (const [i, buffer] of buffers.entries()) {
         const source = context.createBufferSource();
         source.buffer = buffer;
-        source.connect(capture);
-        source.connect(context.destination);
+        if (stereoCall) {
+          if (buffer.numberOfChannels !== 2) throw Error('The callback recording needs two speaker tracks.');
+          const split = context.createChannelSplitter(2);
+          source.connect(split);
+          split.connect(capture, 0);
+          split.connect(createCapture('Customer'), 1);
+          const mono = context.createGain();
+          mono.channelCount = 1;
+          mono.channelCountMode = 'explicit';
+          source.connect(mono).connect(context.destination);
+        } else {
+          source.connect(capture);
+          source.connect(context.destination);
+        }
         if (i === buffers.length - 1) source.onended = finishInput;
         source.start(start);
         start += buffer.duration;

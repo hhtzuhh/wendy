@@ -181,7 +181,7 @@
   transform: rotate(180deg);
 }
 .case-visit {margin:18px 0; padding:14px 0; border-block:1px solid var(--line);}
-.case-visit iframe {display:block; width:100%; height:clamp(240px, 38vh, 400px); margin:8px 0; border:0; border-radius:8px;}
+.visit-map iframe {display:block; width:100%; height:clamp(240px, 38vh, 400px); margin:8px 0; border:0; border-radius:8px;}
 .case-visit input {display:block; margin-block:4px 10px;}
 .case-visit p:empty {display:none;}
 .calendar-agenda {margin-top:20px; padding:16px; border:1px solid var(--line); border-radius:8px; background:var(--panel);}
@@ -201,3 +201,15 @@
 .calendar-agenda .month-heading {display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;}
 .calendar-agenda h2 {margin:0;}
 .calendar-agenda p:empty {display:none;}
+
+.callback-simulation .phone-live-grid > section {min-width:0; border-top:1px solid var(--line); padding-top:12px;}
+.callback-simulation .phone-live-grid h3 {margin:0 0 12px;}
+.callback-simulation dl {margin:0 0 16px;}
+.callback-simulation dl > div {margin:0 0 12px;}
+.callback-simulation dt {color:var(--muted); font-size:13px;}
+.callback-simulation dd {margin:4px 0; overflow-wrap:anywhere;}
+.callback-visit-tools {display:grid; grid-template-columns:minmax(0, 2fr) minmax(0, 3fr); gap:16px; align-items:start; margin-top:16px;}
+.callback-visit-tools .calendar-agenda, .callback-map {margin:0; padding:14px; border:1px solid var(--line); border-radius:8px;}
+.callback-map h3 {margin:0;}
+.callback-visit-tools .calendar-agenda iframe {height:360px;}
+@media(max-width:800px){.callback-visit-tools {grid-template-columns:1fr;}}
