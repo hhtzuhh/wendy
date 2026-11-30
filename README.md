@@ -27,8 +27,6 @@ Open the [local workspace](http://127.0.0.1:8788/workspace/). A fresh browser pr
 
 ### 1. Answer the incoming call
 
-<a href="https://www.twilio.com/"><img src="docs/images/powered-by-twilio.png" alt="Powered by Twilio" width="180"></a>
-
 Eric dials Wendy’s business number from his phone. Twilio sends a signed `POST /twilio/voice/incoming` to Wendy. The server verifies the signature and returns TwiML that tells Twilio to ring the employee’s browser. [Webhook implementation](web/server.mjs)
 
 When the employee clicks **Accept with AI**, the browser reads Eric’s live audio through the Twilio Voice SDK’s `call.getRemoteStream()`. Gemini Nano interprets his answers on the employee’s computer, and local Kokoro speaks Wendy’s replies back over the same call. Wendy confirms the neighborhood and callback time, then files Eric’s request for new kitchen lights. [Browser audio](web/client/desk.mjs) · [AI receptionist](web/client/phone-receptionist.mjs)
@@ -47,7 +45,7 @@ The simulation uses bundled audio and an audio-capable Gemini Nano in Chrome. It
 
 ### 3. Generate a tool on the job
 
-<a href="https://ai.google.dev/gemini-api/docs"><img src="docs/images/gemini-mark.png" width="30" height="30" align="absmiddle" alt="Gemini"></a> **Gemini 4 Hydrogen** generates the survey plan from the technician’s instructions.
+**Gemini 4 Hydrogen** generates the survey plan from the technician’s instructions.
 
 Pair **Wendy Measure** using **My tools → Connect iPhone** on the Mac. On the phone, choose **My tools → iPhone tool** and enter a field request:
 
@@ -57,7 +55,7 @@ Tap **Generate with Gemini**, review the tool, and choose **Add to Dock**. Selec
 
 ## Where inference runs
 
-<a href="https://firebase.google.com/docs/ai-logic"><img src="docs/images/firebase-mark.svg" height="32" align="absmiddle" alt="Firebase"></a> **Firebase AI Logic SDK** runs case-field extraction on device and tool generation in the cloud.
+**Firebase AI Logic SDK** runs case-field extraction on device and tool generation in the cloud.
 
 ![Firebase AI Logic routes customer-data extraction to Gemini Nano on device. The technician’s tool request goes to Gemini in the cloud, the generated tool runs on iPhone with ARKit, and both workflows write to Eric’s case.](docs/images/model-routing.png)
 
