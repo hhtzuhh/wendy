@@ -74,14 +74,15 @@ function App() {
   const [session, setSession] = useState(null),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('');
+  const hosted = document.body.hasAttribute('data-hosted-demo');
   const initialRoute = new URLSearchParams(location.hash.slice(1)).get('view');
   const [view, setView] = useState(() =>
     ['phone','intake'].includes(initialRoute) ? 'calls' :
     ['folders','cases'].includes(initialRoute) ? 'cases' :
     ['notes','tools'].includes(initialRoute) ? initialRoute : 'desk');
-  const [callMode, setCallMode] = useState(initialRoute === 'intake' ? 'intake' : 'phone');
-  const [phoneOpened, setPhoneOpened] = useState(initialRoute === 'phone');
-  const [simulationOpened, setSimulationOpened] = useState(initialRoute === 'intake');
+  const [callMode, setCallMode] = useState(hosted || initialRoute === 'intake' ? 'intake' : 'phone');
+  const [phoneOpened, setPhoneOpened] = useState(!hosted && initialRoute === 'phone');
+  const [simulationOpened, setSimulationOpened] = useState(hosted || initialRoute === 'intake');
   const [activeCase,setActiveCase] = useState(() => new URLSearchParams(location.hash.slice(1)).get('case') || '');
   const [openTool,setOpenTool] = useState(() => new URLSearchParams(location.hash.slice(1)).get('tool') || '');
   const [removal,setRemoval] = useState(null);
@@ -534,11 +535,12 @@ function App() {
                 {view === 'cases' && <CaseDesk data={data} workspaceKey={key} section="files" folders={listedCases}
                   active={activeCase} setActive={setActiveCase} onSaved={saved}/>}
                 <section aria-label="Call desk" hidden={view !== 'calls'}>
-                  <div className="modebar call-modes" role="group" aria-label="Call mode">
+                  {hosted ? <div className="case-actions"><button className="share" onClick={() => openLibrary(mapPrompt)}>Build a tool with cloud Gemini</button>
+                    <button className="text-btn" onClick={() => go('cases')}>View case and iPhone survey</button></div> : <div className="modebar call-modes" role="group" aria-label="Call mode">
                     {[['phone', 'Phone call'], ['intake', 'Simulation']].map(([id, label]) =>
                       <button key={id} className={callMode === id ? 'selected' : ''}
                         aria-pressed={callMode === id} onClick={() => chooseCallMode(id)}>{label}</button>)}
-                  </div>
+                  </div>}
                   {phoneOpened && <div hidden={callMode !== 'phone'}>
                     <PhoneIntake template={data.workOrderTemplate} workspaceKey={key} folders={data.cases || []}
                       onOpenCase={setActiveCase} onFiled={(updated,id) => {saved(updated); setActiveCase(id);}}/>

@@ -163,7 +163,12 @@ function CaseFolder({ workspaceKey, folder, inbox, working, save, onDelete, onDe
         <VisitDetails folder={folder}/>
       </CaseSection>
       <CaseSection title="Construction tracking">
-        <ConstructionTracking folder={folder} workspaceKey={workspaceKey}/>
+        {folder.recordedSurvey && <figure>
+          <img style={{width:'100%',maxWidth:700}} loading="lazy" src="/workspace/iphone-site-survey.jpg"
+            alt="The iPhone tool, the four marked sink corners, and the measurements saved to the case"/>
+          <figcaption>Recorded iPhone survey · 0.13 m² · Original and marked photos</figcaption>
+        </figure>}
+        {(!folder.recordedSurvey || folder.surveys?.length > 0) && <ConstructionTracking folder={folder} workspaceKey={workspaceKey}/>}
       </CaseSection>
       <h3>Call history</h3>
       <ul className="history">
@@ -447,7 +452,7 @@ export function CaseDesk({ data, workspaceKey, onSaved, section, active, setActi
           ))}
         </section>
       )}
-      {!real && <label>Conversation
+      {!real && !document.body.hasAttribute('data-hosted-demo') && <label>Conversation
         <select value={mode} disabled={working || recording} onChange={e => { reset(); setMode(e.target.value); }}>
           <option value="callback">Technician callback</option>
           <option value="human">Human answers</option>

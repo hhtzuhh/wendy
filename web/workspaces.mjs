@@ -19,7 +19,18 @@ const valid = (v, max) =>
 function update(current, op) {
   if (op.type === 'create') {
     if (current) throw new Error('Workspace already exists.');
-    if (op.sample === 'analytics') return analyticsExample();
+    if (op.sample === 'analytics') {
+      const sample = analyticsExample();
+      if (process.env.WENDY_WORKSPACE_BUCKET) {
+        const eric = sample.cases.shift();
+        eric.name = 'Eric';
+        eric.recordedSurvey = true;
+        Object.assign(eric.facts, {name:'Eric', scope:'Install new lights on the kitchen ceiling'});
+        eric.calls[0].transcript = 'Caller: Hi, I’m Eric. I’m planning to add new lighting on the kitchen ceiling.\nAI receptionist: What neighborhood is the job in?\nCaller: Chelsea, New York.';
+        sample.cases.push(eric);
+      }
+      return sample;
+    }
     if (op.sample) return {...structuredClone(example),workOrderTemplate:defaultTemplate};
     if (!valid(op.title, 100))
       throw new Error('Enter a workspace name (up to 100 characters).');
@@ -181,9 +192,12 @@ export async function workspaceRequest(req, res) {
     process.env.WORKSPACE_DATA_DIR ||
     join(homedir(), '.local', 'share', 'folio-assistant');
   try {
-    const workspaceId = await resolveWorkspaceId(dir,token);
+    const cloud = process.env.WENDY_WORKSPACE_BUCKET
+      ? (await import('./cloud-workspaces.mjs')).cloudWorkspace(process.env.WENDY_WORKSPACE_BUCKET, token) : null;
+    const workspaceId = cloud?.id || await resolveWorkspaceId(dir,token);
     const file = join(dir, workspaceId + '.json');
     const load = async () => {
+      if (cloud) return cloud.load();
       try {
         return JSON.parse(await readFile(file, 'utf8'));
       } catch (err) {
@@ -220,11 +234,13 @@ export async function workspaceRequest(req, res) {
           const record = folder?.surveys?.find(c => c.id === query.get('capture'));
           const kind = query.get('kind');
           if (!record?.photos.includes(kind)) return send(404,{error:'Survey photo not found.'});
-          const media = await readFile(join(surveyMediaDirectory(dir,workspaceId,folder.id),record.id+'.json'),'utf8');
-          const bytes = Buffer.from(JSON.parse(media)[kind],'base64');
+          const media = cloud ? await cloud.readPhotos(folder.id,record) :
+            JSON.parse(await readFile(join(surveyMediaDirectory(dir,workspaceId,folder.id),record.id+'.json'),'utf8'));
+          const bytes = Buffer.from(media[kind],'base64');
           res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
           return res.end(bytes);
         }
+        const deletedFolder = op?.type === 'delete-case' ? current?.cases?.find(c => c.id === op.id) : null;
         let survey;
         let data;
         try {
@@ -237,8 +253,17 @@ export async function workspaceRequest(req, res) {
         }
         data.workOrderTemplate ??= defaultTemplate;
         const changed = (data.inbox?.length || data.cases?.length) &&
-          protectCallRecords(data, await callerKey(dir), workspaceId);
+          protectCallRecords(data, cloud ? token : await callerKey(dir), workspaceId);
         if (reading && !changed) return send(200, data);
+        if (cloud) {
+          if (survey && !survey.previous && Object.keys(survey.photos).length) {
+            const folder = data.cases.find(c => c.id === op.caseId);
+            await cloud.savePhotos(folder.id,folder.surveys.find(c => c.id === op.captureId),survey.photos);
+          }
+          await cloud.save(data);
+          if (deletedFolder) await cloud.removePhotos(deletedFolder);
+          return send(200, data);
+        }
         await mkdir(dir, { recursive: true, mode: 0o700 });
         if (survey && !survey.previous && Object.keys(survey.photos).length) {
           const mediaDir = surveyMediaDirectory(dir,workspaceId,op.caseId);
@@ -257,7 +282,8 @@ export async function workspaceRequest(req, res) {
     } finally {
       if (queues.get(file) === task) queues.delete(file);
     }
-  } catch {
+  } catch (error) {
+    if (error.code === 412) return send(409, {error:'The workspace changed. Refresh and try again.'});
     send(500, { error: 'Could not read or save the workspace.' });
   }
 }

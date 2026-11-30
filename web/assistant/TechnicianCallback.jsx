@@ -8,10 +8,12 @@ import {request} from './store.mjs';
 import {acceptedCallbackVisit, latestFiledVisitCall, mapLocation} from './visit-tools.mjs';
 import {CalendarOverview, useWorkspaceCalendar} from './WorkspaceCalendar.jsx';
 import {VisitMap} from './VisitActions.jsx';
+import {CallbackReplay} from './CallbackReplay.jsx';
 
 const visitFields = ['address','visit','visitNote'].map(key => fields.find(([id]) => id === key));
 
 export function TechnicianCallback({folders, active, workspaceKey, working, run, cancel, onFiled, openCase}) {
+  const hosted = document.body.hasAttribute('data-hosted-demo');
   const [selection, select] = useState('');
   const folder = folders.find(f => f.id === (selection || active)) || folders.at(-1);
   const [turns, setTurns] = useState([]);
@@ -38,7 +40,7 @@ export function TechnicianCallback({folders, active, workspaceKey, working, run,
       const updated = await request(workspaceKey, op);
       const saved = updated.cases.find(f => f.id === op.destination);
       onFiled(updated, op.destination);
-      setUnscheduled({folder:saved,callId:op.call.id});
+      if (!hosted || calendar.config?.calendarClientId) setUnscheduled({folder:saved,callId:op.call.id});
       setPending(null); setFiled(op.call.id); setStatus('Callback saved to the case.');
     } finally { setSaving(false); }
   }
@@ -106,16 +108,19 @@ export function TechnicianCallback({folders, active, workspaceKey, working, run,
       await file(op);
     });
   }
-  return <section className="intake-card callback-simulation">
+  return <>
+    {hosted && !working && <CallbackReplay/>}
+    <section className="intake-card callback-simulation">
     <h2>Kitchen lighting callback</h2>
     <label>Case<select value={folder?.id || ''} disabled={working || !!pending} onChange={e => {clear(); select(e.target.value);}}>
       {folders.map(f => <option key={f.id} value={f.id}>{f.name} · {f.area}</option>)}
     </select></label>
+    {hosted && <p>Run live inference in desktop Chrome with audio-capable Gemini Nano. Chrome may download the model on first use.</p>}
     <p>Wendy listens for the address, visit time and access instructions during this recorded call.</p>
     <div className="case-actions">
       {working ? <button className="share" disabled={saving} onClick={() => {cancel(); clear();}}>Cancel</button> :
         <button className="solid" disabled={!folder} onClick={pending ? () => run(() => file(pending)) : start}>
-          <Phone size={16}/>{pending ? 'Retry saving callback' : 'Start simulated callback'}
+          <Phone size={16}/>{pending ? 'Retry saving callback' : hosted ? 'Try on-device AI' : 'Start simulated callback'}
         </button>}
       {filed && <button className="text-btn" onClick={() => openCase(folder.id)}>Open case</button>}
     </div>
@@ -134,7 +139,10 @@ export function TechnicianCallback({folders, active, workspaceKey, working, run,
         {draft.address ? <VisitMap address={mapLocation({...draft,area:folder?.area})}/> :
           <p>The map appears when the customer gives a street address.</p>}
       </section>
-      <CalendarOverview folder={folder} callId={agreedCall?.id} currentCall={!!filed && filed === agreedCall?.id}/>
+      {hosted && !calendar.config?.calendarClientId ? <section><h3>Visit preview</h3>
+        <p>{draft.visit || 'The agreed time appears here during live inference.'}</p>
+        <small>Calendar writes are available in a connected workspace.</small></section> :
+        <CalendarOverview folder={folder} callId={agreedCall?.id} currentCall={!!filed && filed === agreedCall?.id}/>}
     </div>
-  </section>;
+  </section></>;
 }

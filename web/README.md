@@ -86,3 +86,15 @@ Work-order events include the customer name when known, visit time, the confirme
 Open **My tools** and choose **Case widget**. Describe a tool and choose **Generate with Gemini**, or use **Try crew-hours example** to preview a bundled example without a model request. Generation sends your prompt, the available case fields, and a fictional case to the cloud. Only include generic instructions in your prompt. The preview uses the fictional case. Choose **Add to Dock** to install the widget. Open it from the right-hand Dock on any page and choose a case. On a narrow screen, the Dock moves to the bottom.
 
 Try “Build a callback checklist using the open follow-up items and let me mark each item done.” Interact with the widget, then click **Save to this case**. Switch cases or reload to check saved results. Each case and widget has independent state.
+
+## Deploy the hosted judging workspace
+
+The public demo runs this directory's Dockerfile on Cloud Run in `us-east1`. The runtime service account has Storage Object User access to a private, uniform-access Cloud Storage bucket. Each browser receives a fresh workspace token. Cloud Run stores workspaces using generation-checked writes so concurrent revisions cannot overwrite a newer one.
+
+The service uses `WENDY_WORKSPACE_BUCKET`, `FIREBASE_WEB_CONFIG_JSON` (the hosted Firebase web app's config), `FIREBASE_RECAPTCHA_SITE_KEY`, and `FIREBASE_APP_CHECK_PROVIDER=enterprise`. Register the HTTPS service hostname on a score-based reCAPTCHA Enterprise key and register the same site key for the web app in Firebase App Check. Keep the local voice environment file and development debug tokens outside the deployed source.
+
+To update the provisioned service from the repository root, run:
+
+```sh
+gcloud run deploy wendy-demo --source=web --region=us-east1 --project=hybridai-f2fb6
+```

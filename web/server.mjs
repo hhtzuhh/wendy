@@ -11,6 +11,7 @@ const assets = new Map([
   ...['introduction','symptoms','detailed','contractor','schedule','address','technician-callback'].map(id => [
     '/workspace/audio/' + id + '.mp3', ['assistant/audio/' + id + '.mp3', 'audio/mpeg']
   ]),
+  ['/workspace/iphone-site-survey.jpg', ['assistant/iphone-site-survey.jpg','image/jpeg']],
   ['/workspace/', ['assistant/index.html', 'text/html; charset=utf-8']],
   ['/workspace/app.js', ['dist/app.js', 'text/javascript']],
   ['/workspace/app.css', ['dist/app.css', 'text/css']],
@@ -138,11 +139,12 @@ export function desk(cfg) {
     if (req.method === 'GET' && req.url === '/api/workspace/config') {
       try {
         const raw = process.env.FIREBASE_WEB_CONFIG_FILE
-          ? JSON.parse(await readFile(process.env.FIREBASE_WEB_CONFIG_FILE, 'utf8')) : {};
+          ? JSON.parse(await readFile(process.env.FIREBASE_WEB_CONFIG_FILE, 'utf8')) : JSON.parse(process.env.FIREBASE_WEB_CONFIG_JSON || '{}');
         const app = Object.fromEntries(['apiKey','appId','projectId','authDomain','messagingSenderId'].map(key => [key,raw[key]]));
         return reply(res,200,JSON.stringify({app,
           mobileOrigin:process.env.WENDY_MOBILE_ORIGIN || '',
           calendarClientId:process.env.GOOGLE_CALENDAR_CLIENT_ID || '', mapsEmbedKey:process.env.GOOGLE_MAPS_EMBED_KEY || '',
+          appCheckProvider:process.env.FIREBASE_APP_CHECK_PROVIDER || 'v3',
           siteKey:process.env.FIREBASE_RECAPTCHA_SITE_KEY || '',
           model:process.env.FIREBASE_CLOUD_MODEL || 'gemini-4-hydrogen'}),'application/json');
       } catch { return reply(res,503,JSON.stringify({error:'Check the Firebase web configuration file.'}),'application/json'); }
@@ -172,28 +174,63 @@ export function desk(cfg) {
     }
     const asset = assets.get(req.url);
     if (!asset || req.method !== 'GET') return reply(res, 404);
-    try { reply(res, 200, await readFile(new URL(asset[0], import.meta.url)), asset[1]); }
+    try {
+      const bytes = await readFile(new URL(asset[0], import.meta.url));
+      if (asset[1] === 'audio/mpeg') {
+        res.setHeader('Accept-Ranges', 'bytes');
+        const match = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+        if (match) {
+          const start = Number(match[1]);
+          const end = match[2] ? Math.min(Number(match[2]), bytes.length - 1) : bytes.length - 1;
+          if (start > end) {
+            res.setHeader('Content-Range', 'bytes */' + bytes.length);
+            return reply(res,416);
+          }
+          res.setHeader('Content-Range', 'bytes ' + start + '-' + end + '/' + bytes.length);
+          res.setHeader('Content-Length',end - start + 1);
+          return reply(res,206,bytes.subarray(start,end + 1),asset[1]);
+        }
+        res.setHeader('Content-Length',bytes.length);
+      }
+      if (req.url === '/workspace/' && process.env.K_SERVICE)
+        return reply(res,200,bytes.toString().replace('<body>', '<body data-hosted-demo>'),asset[1]);
+      reply(res, 200, bytes, asset[1]);
+    }
     catch { reply(res, 500, 'Install dependencies and restart the desk.'); }
   };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  if (process.env.VOICE_ENV_FILE) process.loadEnvFile(process.env.VOICE_ENV_FILE);
-  const cfg = settings(process.env);
-  for (const [port, handler, name] of [
-    [Number(process.env.DESK_PORT || 8788), desk(cfg), 'Employee desk'],
-    [Number(process.env.WEBHOOK_PORT || 8789), webhook(cfg), 'Webhook listener']
-  ]) {
-    http.createServer(handler).listen(port, '127.0.0.1', () => console.log(name + ' at http://127.0.0.1:' + port));
-  }
-  if (process.env.WENDY_MOBILE_HOST) {
-    const port = Number(process.env.WENDY_MOBILE_PORT || 8790);
+  if (process.env.K_SERVICE && process.env.PORT) {
     const handler = desk(settings({}));
     http.createServer((req,res) => {
-      if (!['/workspace/','/workspace/app.js','/workspace/app.css','/api/workspace','/api/workspace/config'].includes(req.url) &&
-          !req.url?.startsWith('/api/workspace/survey-photo?')) return reply(res,404);
+      if (req.url === '/') {
+        res.writeHead(302, {Location:'/workspace/#view=intake'});
+        return res.end();
+      }
+      if (!req.url?.startsWith('/workspace/') && req.url !== '/api/workspace/config' &&
+          req.url !== '/api/workspace' && !req.url?.startsWith('/api/workspace/survey-photo?'))
+        return reply(res,404);
       return handler(req,res);
-    }).listen(port,process.env.WENDY_MOBILE_HOST,() => console.log('iPhone workspace listener ready on port '+port));
+    }).listen(Number(process.env.PORT), '0.0.0.0');
+  } else {
+    if (process.env.VOICE_ENV_FILE) process.loadEnvFile(process.env.VOICE_ENV_FILE);
+    const cfg = settings(process.env);
+    for (const [port, handler, name] of [
+      [Number(process.env.DESK_PORT || 8788), desk(cfg), 'Employee desk'],
+      [Number(process.env.WEBHOOK_PORT || 8789), webhook(cfg), 'Webhook listener']
+    ]) {
+      http.createServer(handler).listen(port, '127.0.0.1', () => console.log(name + ' at http://127.0.0.1:' + port));
+    }
+    if (process.env.WENDY_MOBILE_HOST) {
+      const port = Number(process.env.WENDY_MOBILE_PORT || 8790);
+      const handler = desk(settings({}));
+      http.createServer((req,res) => {
+        if (!['/workspace/','/workspace/app.js','/workspace/app.css','/api/workspace','/api/workspace/config'].includes(req.url) &&
+            !req.url?.startsWith('/api/workspace/survey-photo?')) return reply(res,404);
+        return handler(req,res);
+      }).listen(port,process.env.WENDY_MOBILE_HOST,() => console.log('iPhone workspace listener ready on port '+port));
+    }
+    if (cfg.origin) console.log('Number webhook (POST): ' + cfg.origin + incomingPath);
   }
-  if (cfg.origin) console.log('Number webhook (POST): ' + cfg.origin + incomingPath);
 }

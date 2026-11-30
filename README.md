@@ -4,9 +4,15 @@
 
 The demo follows one job from a real incoming call to a simulated conversation between the technician and customer. On site, the technician asks for a measuring tool on their iPhone and saves its measurements and photos to the same case.
 
-![Three screens from the iPhone demo. Gemini generates a four-corner survey tool, ARKit outlines a sink, and the saved case shows its dimensions and two photos.](docs/images/iphone-site-survey.jpg)
+![Three screens from the iPhone demo. Gemini generates a four-corner survey tool, ARKit outlines a sink, and the saved case shows its dimensions and two photos.](web/assistant/iphone-site-survey.jpg)
 
 *In the demo, the surface measures 0.13 m². The tool saves the original photo and a second copy with the four measured corners marked.*
+
+## Try the hosted demo
+
+Open the call desk to play the 34-second callback replay and follow the address, entry instructions, and visit time. Choose **Try on-device AI** to process the same audio with Gemini Nano in a compatible desktop Chrome browser. The replay works immediately on devices without the model. [Open the hosted call desk](https://wendy-demo-49421908872.us-east1.run.app/)
+
+Choose **Build a tool with cloud Gemini**, edit the prompt, select **Generate with Gemini**, and add the result to the Dock. Each new browser profile starts with its own sample work orders. To see the recorded mobile result, open **View case and iPhone survey → Construction tracking**. Live phone service, calendar writes, and physical ARKit measurements use the connected setups below. [Open the cloud tool builder](https://wendy-demo-49421908872.us-east1.run.app/workspace/#view=tools&scope=workspace)
 
 ## Run the sample workspace
 

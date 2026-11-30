@@ -33,6 +33,7 @@ export function appCheckProvider(cfg, browser = globalThis) {
   } else if (!cfg.siteKey) {
     throw Error('Open this workspace in a configured Wendy Measure app, or configure a Firebase App Check site key for this browser origin.');
   }
+  if (cfg.appCheckProvider === 'enterprise') return (check) => new check.ReCaptchaEnterpriseProvider(cfg.siteKey);
   return (check) => new check.ReCaptchaV3Provider(cfg.siteKey || 'localhost-debug');
 }
 
